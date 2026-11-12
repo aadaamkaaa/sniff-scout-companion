@@ -1,0 +1,10 @@
+{
+  "name": "terrier",
+  "productName": "Terrier",
+  "version": "0.1.0",
+  "description": "Terrier – a kis hálózat-szimatoló kutyus",
+  "main": "main.js",
+  "author": "Csiki Roland Adam",
+  "license": "UNLICENSED",
+  "private": true
+}
