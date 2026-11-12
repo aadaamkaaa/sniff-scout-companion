@@ -1,0 +1,20 @@
+"use strict";
+const { contextBridge, ipcRenderer } = require("electron");
+const call = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
+contextBridge.exposeInMainWorld("terrier", {
+  getState: call("getState"),
+  hide: call("hide"),
+  endShift: call("endShift"),
+  wakeUp: call("wakeUp"),
+  setQuiet: call("setQuiet"),
+  exportReport: call("exportReport"),
+  setLocation: call("setLocation"),
+  saveJournal: call("saveJournal"),
+  answerCable: call("answerCable"),
+  dismissPending: call("dismissPending"),
+  setupArea: call("setupArea"),
+  setAutoStart: call("setAutoStart"),
+  openLocationSettings: call("openLocationSettings"),
+  refresh: call("refresh"),
+  onState: (cb) => ipcRenderer.on("state", (_e, s) => cb(s)),
+});

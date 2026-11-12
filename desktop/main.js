@@ -1,0 +1,354 @@
+"use strict";
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, Notification, dialog, shell, screen } = require("electron");
+const path = require("path");
+const fs = require("fs");
+const { Sniffer } = require("./lib/sniffer");
+const { Store } = require("./lib/store");
+const area = require("./lib/area");
+const voice = require("./lib/voice");
+const report = require("./lib/report");
+
+const IS_WIN = process.platform === "win32";
+const IS_MAC = process.platform === "darwin";
+const asset = (f) => path.join(__dirname, "assets", f);
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+let tray, win, store, sniffer, areaState;
+let pending = []; // questions Terrier wants to ask
+let lastBubble = null;
+let quitting = false;
+
+app.on("second-instance", () => showWindow());
+
+function notify(title, body) {
+  if (store?.config.quiet) return;
+  try {
+    if (IS_WIN && tray) tray.displayBalloon({ title, content: body, iconType: "none", icon: nativeImage.createFromPath(asset("terrier-happy.png")).resize({ width: 64 }) });
+    else if (Notification.isSupported()) new Notification({ title, body, silent: true }).show();
+  } catch {
+    /* ignore */
+  }
+}
+
+function trayImage(kind) {
+  if (IS_WIN) return nativeImage.createFromPath(asset(`tray-${kind}.ico`));
+  return nativeImage.createFromPath(asset(`tray-${kind}.png`));
+}
+
+function modeLabel() {
+  if (store.config.quiet) return "Csendes mód (előadás) 🤫";
+  if (areaState.mode === "asleep") return "Alszom 💤";
+  if (areaState.mode === "setup") return "Szimatolok (még nem tudom, melyik a színház) 🐾";
+  return "Szimatolok a színházban 🐾";
+}
+
+function refreshTray() {
+  if (!tray) return;
+  tray.setImage(trayImage(areaState.mode === "asleep" ? "sleep" : "happy"));
+  tray.setToolTip(`Terrier — ${modeLabel()}`);
+  const asleep = areaState.mode === "asleep";
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "Szia, Terrier! 🐶", click: showWindow },
+      { label: modeLabel(), enabled: false },
+      { type: "separator" },
+      asleep ? { label: "Ébresztő! Szimatolj!", click: () => doWakeUp() } : { label: "Vége a műszaknak 👋", click: () => doEndShift() },
+      { label: "Csendes mód (előadás alatt)", type: "checkbox", checked: Boolean(store.config.quiet), click: (i) => setQuiet(i.checked) },
+      { label: "Szimat-napló mentése…", click: () => exportReport() },
+      { type: "separator" },
+      { label: "Kilépés", click: () => { quitting = true; app.quit(); } },
+    ]),
+  );
+}
+
+function applyIntensity() {
+  sniffer.setIntensity(areaState.mode === "asleep" ? "sleep" : store.config.quiet ? "quiet" : "normal");
+}
+
+function setArea(next, evt) {
+  areaState = next;
+  store.saveState(areaState);
+  applyIntensity();
+  refreshTray();
+  if (evt === "arrived") {
+    store.addEvent({ t: Date.now(), type: "arrived" });
+    say(voice.arrived(), "sniff");
+    notify("Terrier 🐾", voice.arrived());
+  } else if (evt === "left") {
+    store.addEvent({ t: Date.now(), type: "left" });
+    store.flush();
+    notify("Terrier 💤", voice.goodbye());
+    say(voice.goodbye(), "sleep");
+  }
+  pushState();
+}
+
+function doEndShift() {
+  store.addEvent({ t: Date.now(), type: "shift_end" });
+  store.flush();
+  const bye = voice.goodbye();
+  say(bye, "sleep");
+  notify("Terrier 💤", bye);
+  setArea(area.endShift(areaState));
+}
+function doWakeUp() {
+  say("Vau! Itt vagyok, szimatolok tovább! 🐾", "happy");
+  setArea(area.wakeUp(areaState, store.config));
+  sniffer.refreshNow();
+}
+function setQuiet(q) {
+  store.config.quiet = q;
+  store.saveConfig();
+  say(q ? "Psszt… csendben figyelek, nem zavarok az előadásban. 🤫" : "Újra teljes orral szimatolok! 🐾", q ? "sleep" : "happy");
+  applyIntensity();
+  refreshTray();
+  pushState();
+}
+
+function say(text, mood = "happy") {
+  lastBubble = { text, mood, t: Date.now() };
+  pushState();
+}
+
+function todayData() {
+  const samples = store.readLines(`samples-${store.day()}.jsonl`);
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const events = store.recentEvents.filter((e) => e.t >= start.getTime());
+  return { samples, events };
+}
+
+function buildState() {
+  const { samples, events } = todayData();
+  const stats = report.statsFor(samples, events, store.wifiSeen);
+  const c = sniffer.current;
+  const visible = [...new Map(c.visible.filter((v) => v.ssid).sort((a, b) => (b.signal ?? 0) - (a.signal ?? 0)).map((v) => [v.ssid, v])).values()].slice(0, 25);
+  return {
+    version: app.getVersion(),
+    platform: process.platform,
+    mode: areaState.mode,
+    quiet: Boolean(store.config.quiet),
+    configured: area.isConfigured(store.config),
+    config: { homeSsids: store.config.homeSsids, homeGatewayMacs: store.config.homeGatewayMacs, autoStart: store.config.autoStart, leaveAfterMin: store.config.leaveAfterMin },
+    location: store.location,
+    current: {
+      internetOk: c.internetOk, internetMs: c.internetMs, dnsMs: c.dnsMs, gatewayMs: c.gatewayMs, gatewayOk: c.gatewayOk, gateway: c.gateway, gatewayMac: c.gatewayMac,
+      ssid: c.wifi?.ssid || null, signal: c.wifi?.signal ?? null, onHotspot: c.onHotspot, scanIssue: c.scanIssue, cpuBusy: c.cpuBusy,
+      wired: (c.adapters || []).filter((a) => a.wired && a.up).map((a) => ({ name: a.name, speed: a.speed })),
+      updatedAt: c.updatedAt,
+    },
+    visible,
+    stats,
+    news: voice.newsSummary(stats),
+    greeting: voice.greeting(),
+    bubble: lastBubble,
+    events: events.slice(-40).reverse().map((e) => ({ t: e.t, type: e.type, say: voice.describeEvent(e), mood: voice.moodFor(e) })),
+    pending,
+    journalCount: store.journal().length,
+  };
+}
+
+let pushTimer = null;
+function pushState() {
+  if (!win || win.isDestroyed() || !win.isVisible()) return;
+  if (pushTimer) return;
+  pushTimer = setTimeout(() => {
+    pushTimer = null;
+    if (win && !win.isDestroyed()) win.webContents.send("state", buildState());
+  }, 150);
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 420,
+    height: 680,
+    show: false,
+    frame: false,
+    resizable: false,
+    transparent: true,
+    skipTaskbar: true,
+    alwaysOnTop: false,
+    hasShadow: true,
+    icon: asset("icon.png"),
+    title: "Terrier",
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  win.loadFile(path.join(__dirname, "ui", "index.html"));
+  win.on("close", (e) => {
+    if (!quitting) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
+}
+
+function showWindow() {
+  if (!win || win.isDestroyed()) createWindow();
+  const { width, height } = win.getBounds();
+  const display = screen.getDisplayNearestPoint(tray ? { x: tray.getBounds().x, y: tray.getBounds().y } : screen.getCursorScreenPoint());
+  const wa = display.workArea;
+  const x = Math.round(wa.x + wa.width - width - 16);
+  const y = IS_MAC ? wa.y + 8 : Math.round(wa.y + wa.height - height - 12);
+  win.setPosition(x, y);
+  if (!lastBubble || Date.now() - lastBubble.t > 10 * 60000) lastBubble = { text: voice.greeting(), mood: areaState.mode === "asleep" ? "sleep" : "happy", t: Date.now() };
+  win.show();
+  win.focus();
+  win.webContents.send("state", buildState());
+}
+
+async function exportReport() {
+  store.flush();
+  const data = report.buildExport(store, sniffer.current, app.getVersion());
+  const name = `Terrier-szimatnaplo-${require("os").hostname().replace(/[^\w-]/g, "")}-${store.day()}.json`;
+  const res = await dialog.showSaveDialog(win && win.isVisible() ? win : undefined, {
+    title: "Szimat-napló mentése",
+    defaultPath: path.join(app.getPath("desktop"), name),
+    filters: [{ name: "Szimat-napló", extensions: ["json"] }],
+  });
+  if (res.canceled || !res.filePath) return { ok: false };
+  fs.writeFileSync(res.filePath, JSON.stringify(data, null, 1));
+  shell.showItemInFolder(res.filePath);
+  say("Kész a szimat-napló! 🦴 Ezt a fájlt küldd el, és együtt okosodunk tovább!", "happy");
+  return { ok: true, path: res.filePath };
+}
+
+function wireSniffer() {
+  sniffer.on("sample", (s) => {
+    if (areaState.mode !== "asleep") store.addSample(s);
+  });
+  sniffer.on("scan", (s) => {
+    if (areaState.mode !== "asleep") store.addScan(s);
+  });
+  sniffer.on("event", (e) => {
+    if (areaState.mode === "asleep") return;
+    const saved = store.addEvent(e);
+    if (!saved) return;
+    if (e.type === "cable_in") {
+      const id = `cable-${e.t}`;
+      store.addCable({ id, t: e.t, adapter: e.adapter, speed: e.speed, gatewayMac: e.gatewayMac, loc: store.location.label || null, note: null });
+      pending = pending.filter((p) => p.kind !== "cable");
+      pending.unshift({ id, kind: "cable", text: "Új kábelt szimatoltam! 🔌 Hova vezet ez? (pl. „32-es kábel, 4-es doboz, színpad bal”)" });
+      notify("Terrier 🔌", "Új kábelt szimatoltam! Kattints rám, és mondd el, hova vezet!");
+    }
+    if (["link_flap", "outage_start", "hotspot"].includes(e.type)) say(voice.describeEvent(e), "curious");
+    pushState();
+  });
+  sniffer.on("observation", (obs) => {
+    const { state, event } = area.step(areaState, obs, store.config, Date.now());
+    const changed = state.mode !== areaState.mode || state.manualEnd !== areaState.manualEnd;
+    areaState = state;
+    if (changed || event) setArea(state, event);
+    else store.saveState(state);
+  });
+  sniffer.on("update", () => pushState());
+  sniffer.on("error", (e) => {
+    try {
+      store.append("errors.jsonl", { t: Date.now(), msg: String(e?.stack || e) });
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
+function setupIpc() {
+  ipcMain.handle("getState", () => buildState());
+  ipcMain.handle("hide", () => win?.hide());
+  ipcMain.handle("endShift", () => doEndShift());
+  ipcMain.handle("wakeUp", () => doWakeUp());
+  ipcMain.handle("setQuiet", (_e, q) => setQuiet(Boolean(q)));
+  ipcMain.handle("exportReport", () => exportReport());
+  ipcMain.handle("setLocation", (_e, label) => {
+    store.setLocation(String(label || "").slice(0, 120));
+    say(label ? `Megjegyeztem: most itt vagyunk — ${label}. Szimatolom a wifiket! 🗺️` : "Rendben, nem jegyzek helyszínt.", "sniff");
+    sniffer.refreshNow();
+    return true;
+  });
+  ipcMain.handle("saveJournal", (_e, entry) => {
+    const c = sniffer.current;
+    const e = {
+      t: Date.now(),
+      kind: String(entry.kind || "note").slice(0, 30),
+      text: String(entry.text || "").slice(0, 4000),
+      extra: entry.extra && typeof entry.extra === "object" ? JSON.parse(JSON.stringify(entry.extra)) : undefined,
+      loc: store.location.label || undefined,
+      snapshot: { internetOk: c.internetOk, internetMs: c.internetMs, gateway: c.gateway, gatewayMac: c.gatewayMac, gatewayMs: c.gatewayMs, ssid: c.wifi?.ssid, signal: c.wifi?.signal, onHotspot: c.onHotspot },
+      recentEvents: store.recentEvents.filter((x) => Date.now() - x.t < 30 * 60000).map((x) => x.type),
+    };
+    store.addJournal(e);
+    return { ok: true, recent: store.recentEvents.filter((x) => Date.now() - x.t < 30 * 60000).slice(-3).map((x) => voice.describeEvent(x)) };
+  });
+  ipcMain.handle("answerCable", (_e, { id, text }) => {
+    store.answerCable(id, String(text || "").slice(0, 500));
+    pending = pending.filter((p) => p.id !== id);
+    say("Köszi! Megjegyeztem, hova vezet ez a kábel. 🦴", "happy");
+    return true;
+  });
+  ipcMain.handle("dismissPending", (_e, id) => {
+    pending = pending.filter((p) => p.id !== id);
+    pushState();
+  });
+  ipcMain.handle("setupArea", (_e, { ssids, rememberRouter }) => {
+    store.config.homeSsids = [...new Set((ssids || []).map(String).filter(Boolean))].slice(0, 20);
+    const mac = sniffer.current.gatewayMac;
+    if (rememberRouter && mac && !store.config.homeGatewayMacs.includes(mac)) store.config.homeGatewayMacs.push(mac);
+    if (!rememberRouter) store.config.homeGatewayMacs = store.config.homeGatewayMacs.filter((m) => m !== mac);
+    store.saveConfig();
+    const next = area.step({ ...areaState, mode: "awake", manualEnd: false }, { visibleSsids: sniffer.current.visible.map((v) => v.ssid), connectedSsid: sniffer.current.wifi?.ssid, gatewayMac: mac }, store.config, Date.now()).state;
+    say(area.isConfigured(store.config) ? "Szuper! Most már tudom, hol a színház. Ha érzem, szimatolok, ha elmegyünk, elköszönök. 🎭" : "Rendben, addig mindig szimatolok.", "happy");
+    setArea(next);
+    return true;
+  });
+  ipcMain.handle("setAutoStart", (_e, on) => {
+    store.config.autoStart = Boolean(on);
+    store.saveConfig();
+    applyLoginItem();
+    pushState();
+  });
+  ipcMain.handle("openLocationSettings", () => shell.openExternal(IS_WIN ? "ms-settings:privacy-location" : "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices"));
+  ipcMain.handle("refresh", () => sniffer.refreshNow());
+}
+
+function applyLoginItem() {
+  try {
+    app.setLoginItemSettings({ openAtLogin: Boolean(store.config.autoStart), args: ["--hidden"] });
+  } catch {
+    /* ignore */
+  }
+}
+
+app.whenReady().then(() => {
+  if (IS_WIN) app.setAppUserModelId("hu.terrier.app");
+  if (IS_MAC && app.dock) app.dock.hide();
+  store = new Store(path.join(app.getPath("userData"), "szimat"));
+  areaState = store.state || area.initialState();
+  sniffer = new Sniffer();
+  tray = new Tray(trayImage("happy"));
+  tray.on("click", () => (win && win.isVisible() ? win.hide() : showWindow()));
+  tray.on("double-click", () => showWindow());
+  setupIpc();
+  wireSniffer();
+  applyIntensity();
+  refreshTray();
+  applyLoginItem();
+  createWindow();
+  sniffer.start();
+  if (!area.isConfigured(store.config)) {
+    pending.push({ id: "setup", kind: "setup", text: "Segíts nekem! Melyik wifi a színházé? Így tudom, mikor kell szimatolnom és mikor pihenhetek. 🎭" });
+  }
+  const firstRun = !store.state;
+  setTimeout(() => notify("Terrier 🐾", firstRun ? "Vau! Elkezdtem szimatolni. Ha beszélgetnél, kattints rám a tálcán (a rejtett ikonok között)!" : "Szimatolok a háttérben. Szép napot! 🐾"), 1500);
+});
+
+app.on("window-all-closed", (e) => e.preventDefault());
+app.on("before-quit", () => {
+  quitting = true;
+  try {
+    store?.flush();
+  } catch {
+    /* ignore */
+  }
+});
