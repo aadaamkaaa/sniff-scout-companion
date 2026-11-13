@@ -28,3 +28,10 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- The installable Terrier app lives in `desktop/` as a dependency-free Electron app (plain CommonJS + static HTML UI); keep it build-step free so it can be cross-packaged from Linux with `@electron/packager` run outside the project.
+- Terrier's work/sleep rules live in `desktop/lib/area.js` and OS-output parsers in `desktop/lib/parse.js` as pure functions; they are covered by `src/test/terrier-*.test.ts`, so change rules there, not in `main.js`.
+- Packaged ZIPs are uploaded as Lovable Assets (`src/assets/*.zip.asset.json`) and linked from the download page at `/`; never commit the ZIP binaries.
+- Terrier only observes network state (internet, router, wifi, cables) and the owner's own notes; everything stays local until the owner exports the Szimat-napló JSON.
