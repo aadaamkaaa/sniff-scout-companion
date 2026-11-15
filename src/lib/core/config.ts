@@ -1,0 +1,22 @@
+// TERRIER CORE settings shared by the API routes and the tests.
+
+/** sha256 of enrollment keys baked into packaged desktop builds (the key itself never lives in the repo). */
+export const ENROLL_KEY_HASHES: readonly string[] = [
+  "e14f1b5f962cd4898615120bdc306fd5c37518a9109b0c5e4092cee8354e6fad", // v0.2.0 build
+];
+
+export const LATEST_DESKTOP = {
+  version: "0.2.0",
+  downloadUrl: "https://project--077a6b3e-a63b-4db5-a853-62b7c15812ff.lovable.app/",
+} as const;
+
+/** Spending guards: local logic first, AI only where it adds value. */
+export const LIMITS = {
+  agentDailyAiCalls: 60,
+  agentDailyAutonomousTasks: 12,
+  globalDailyAiCalls: 600,
+  registrationsPerDay: 40,
+  instinctCooldownMin: 60,
+  maxNotebookChars: 4000,
+  leaseSeconds: 180,
+} as const;

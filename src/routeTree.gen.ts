@@ -10,33 +10,115 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiPublicCoreApproveRouteImport } from './routes/api/public/core/approve'
+import { Route as ApiPublicCoreHeartbeatRouteImport } from './routes/api/public/core/heartbeat'
+import { Route as ApiPublicCoreNotebookRouteImport } from './routes/api/public/core/notebook'
+import { Route as ApiPublicCoreRegisterRouteImport } from './routes/api/public/core/register'
+import { Route as ApiPublicCoreStatusRouteImport } from './routes/api/public/core/status'
+import { Route as ApiPublicCoreWorkRouteImport } from './routes/api/public/core/work'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicCoreApproveRoute = ApiPublicCoreApproveRouteImport.update({
+  id: '/api/public/core/approve',
+  path: '/api/public/core/approve',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicCoreHeartbeatRoute = ApiPublicCoreHeartbeatRouteImport.update({
+  id: '/api/public/core/heartbeat',
+  path: '/api/public/core/heartbeat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicCoreNotebookRoute = ApiPublicCoreNotebookRouteImport.update({
+  id: '/api/public/core/notebook',
+  path: '/api/public/core/notebook',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicCoreRegisterRoute = ApiPublicCoreRegisterRouteImport.update({
+  id: '/api/public/core/register',
+  path: '/api/public/core/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicCoreStatusRoute = ApiPublicCoreStatusRouteImport.update({
+  id: '/api/public/core/status',
+  path: '/api/public/core/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicCoreWorkRoute = ApiPublicCoreWorkRouteImport.update({
+  id: '/api/public/core/work',
+  path: '/api/public/core/work',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/public/core/approve': typeof ApiPublicCoreApproveRoute
+  '/api/public/core/heartbeat': typeof ApiPublicCoreHeartbeatRoute
+  '/api/public/core/notebook': typeof ApiPublicCoreNotebookRoute
+  '/api/public/core/register': typeof ApiPublicCoreRegisterRoute
+  '/api/public/core/status': typeof ApiPublicCoreStatusRoute
+  '/api/public/core/work': typeof ApiPublicCoreWorkRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/public/core/approve': typeof ApiPublicCoreApproveRoute
+  '/api/public/core/heartbeat': typeof ApiPublicCoreHeartbeatRoute
+  '/api/public/core/notebook': typeof ApiPublicCoreNotebookRoute
+  '/api/public/core/register': typeof ApiPublicCoreRegisterRoute
+  '/api/public/core/status': typeof ApiPublicCoreStatusRoute
+  '/api/public/core/work': typeof ApiPublicCoreWorkRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/public/core/approve': typeof ApiPublicCoreApproveRoute
+  '/api/public/core/heartbeat': typeof ApiPublicCoreHeartbeatRoute
+  '/api/public/core/notebook': typeof ApiPublicCoreNotebookRoute
+  '/api/public/core/register': typeof ApiPublicCoreRegisterRoute
+  '/api/public/core/status': typeof ApiPublicCoreStatusRoute
+  '/api/public/core/work': typeof ApiPublicCoreWorkRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/api/public/core/approve'
+    | '/api/public/core/heartbeat'
+    | '/api/public/core/notebook'
+    | '/api/public/core/register'
+    | '/api/public/core/status'
+    | '/api/public/core/work'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/api/public/core/approve'
+    | '/api/public/core/heartbeat'
+    | '/api/public/core/notebook'
+    | '/api/public/core/register'
+    | '/api/public/core/status'
+    | '/api/public/core/work'
+  id:
+    | '__root__'
+    | '/'
+    | '/api/public/core/approve'
+    | '/api/public/core/heartbeat'
+    | '/api/public/core/notebook'
+    | '/api/public/core/register'
+    | '/api/public/core/status'
+    | '/api/public/core/work'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiPublicCoreApproveRoute: typeof ApiPublicCoreApproveRoute
+  ApiPublicCoreHeartbeatRoute: typeof ApiPublicCoreHeartbeatRoute
+  ApiPublicCoreNotebookRoute: typeof ApiPublicCoreNotebookRoute
+  ApiPublicCoreRegisterRoute: typeof ApiPublicCoreRegisterRoute
+  ApiPublicCoreStatusRoute: typeof ApiPublicCoreStatusRoute
+  ApiPublicCoreWorkRoute: typeof ApiPublicCoreWorkRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +130,59 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/core/approve': {
+      id: '/api/public/core/approve'
+      path: '/api/public/core/approve'
+      fullPath: '/api/public/core/approve'
+      preLoaderRoute: typeof ApiPublicCoreApproveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/core/heartbeat': {
+      id: '/api/public/core/heartbeat'
+      path: '/api/public/core/heartbeat'
+      fullPath: '/api/public/core/heartbeat'
+      preLoaderRoute: typeof ApiPublicCoreHeartbeatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/core/notebook': {
+      id: '/api/public/core/notebook'
+      path: '/api/public/core/notebook'
+      fullPath: '/api/public/core/notebook'
+      preLoaderRoute: typeof ApiPublicCoreNotebookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/core/register': {
+      id: '/api/public/core/register'
+      path: '/api/public/core/register'
+      fullPath: '/api/public/core/register'
+      preLoaderRoute: typeof ApiPublicCoreRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/core/status': {
+      id: '/api/public/core/status'
+      path: '/api/public/core/status'
+      fullPath: '/api/public/core/status'
+      preLoaderRoute: typeof ApiPublicCoreStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/core/work': {
+      id: '/api/public/core/work'
+      path: '/api/public/core/work'
+      fullPath: '/api/public/core/work'
+      preLoaderRoute: typeof ApiPublicCoreWorkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiPublicCoreApproveRoute: ApiPublicCoreApproveRoute,
+  ApiPublicCoreHeartbeatRoute: ApiPublicCoreHeartbeatRoute,
+  ApiPublicCoreNotebookRoute: ApiPublicCoreNotebookRoute,
+  ApiPublicCoreRegisterRoute: ApiPublicCoreRegisterRoute,
+  ApiPublicCoreStatusRoute: ApiPublicCoreStatusRoute,
+  ApiPublicCoreWorkRoute: ApiPublicCoreWorkRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
