@@ -12,5 +12,8 @@
 - [ ] Autonomous tasks from heartbeat anomalies (rule-based INSTINCT diagnosis + rate-limited AI)
 - [ ] Breed evolution: shift workers -> pitbull (always), network nomads -> greyhound (agár), else terrier
 - [ ] Update check: app tells when a new version is on the download page
+- [x] Analyse first Szimat-napló (v0.1.0, 2026-11-14)
+- [ ] Log fixes from first napló: detect laptop sleep/wake, watchdog for stuck measurements, skip first reading after wake, double-check wifi_lost, record DHCP server + gateway MAC on every IP change
+- [ ] Auto-save: keep every napló locally and send it to CORE automatically when Élő AI is on
 - [ ] Repackage v0.2.0 ZIPs and update download page
 - [ ] Later: P4 memory consolidation, P6 self-correction, P7 multi-device sync, P8 network map / digital server room, P9 Android
