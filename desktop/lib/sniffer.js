@@ -11,12 +11,35 @@ const P = require("./parse");
 const IS_WIN = process.platform === "win32";
 const IS_MAC = process.platform === "darwin";
 
+// Every OS command gets a hard deadline: if Windows forgets to close the pipe
+// (this froze the 0.1 nose for 8 hours), we kill it and carry on.
 function run(cmd, args, timeout = 8000) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-      resolve({ ok: !err, out: String(stdout || ""), err: err ? String(stderr || err.message) : "" });
-    });
+    let done = false, child = null;
+    const finish = (r) => {
+      if (done) return;
+      done = true;
+      clearTimeout(guard);
+      resolve(r);
+    };
+    const guard = setTimeout(() => {
+      try { child?.kill("SIGKILL"); } catch { /* ignore */ }
+      finish({ ok: false, out: "", err: "timeout", timedOut: true });
+    }, timeout + 1500);
+    try {
+      child = execFile(cmd, args, { timeout, killSignal: "SIGKILL", windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+        finish({ ok: !err, out: String(stdout || ""), err: err ? String(stderr || err.message) : "" });
+      });
+      child.on("error", (e) => finish({ ok: false, out: "", err: String(e.message) }));
+    } catch (e) {
+      finish({ ok: false, out: "", err: String(e.message) });
+    }
   });
+}
+/** Resolve to `fallback` if `p` takes longer than `ms`; the loop never waits forever. */
+function withDeadline(p, ms, fallback) {
+  let t;
+  return Promise.race([p, new Promise((r) => { t = setTimeout(() => r(fallback), ms); })]).finally(() => clearTimeout(t));
 }
 const winCmd = (c, t) => run("cmd.exe", ["/d", "/c", `chcp 65001>nul & ${c}`], t);
 const ps = (script, t = 15000) =>
@@ -96,6 +119,9 @@ class Sniffer extends EventEmitter {
     this.ifSig = "";
     this.timers = [];
     this.macPorts = {};
+    this.lastTick = {};
+    this.stuckCount = 0;
+    this.dhcp = []; // [{ adapter, dhcpServer, gateway, ip }]
   }
 
   start() {
@@ -103,6 +129,20 @@ class Sniffer extends EventEmitter {
     this.loop("wifi", () => this.wifiTick(), 60000, 1500);
     this.loop("adapters", () => this.adapterTick(), 90000, 3000);
     this.loop("ifwatch", () => this.ifWatch(), 5000);
+    this.loop("dhcp", () => this.dhcpTick(), 120000, 5000);
+  }
+
+  stop() {
+    for (const t of this.timers) clearTimeout(t);
+    this.timers = [];
+  }
+
+  /** Watchdog: restart all loops. Called by main when the nose went silent. */
+  restart(reason) {
+    this.stuckCount++;
+    this.event("watchdog_restart", { reason });
+    this.stop();
+    this.start();
   }
 
   setIntensity(v) {
@@ -120,16 +160,19 @@ class Sniffer extends EventEmitter {
   loop(kind, fn, base, firstDelay = 0) {
     const tick = async () => {
       try {
-        await fn();
+        const r = await withDeadline(Promise.resolve().then(fn), 60000, "__stuck__");
+        if (r === "__stuck__") this.event("probe_stuck", { kind });
       } catch (e) {
         this.emit("error", e);
       }
+      this.lastTick[kind] = Date.now();
+      this.timers = this.timers.filter((x) => x !== t0);
       const t = setTimeout(tick, base * this.factor(kind));
-      t.unref?.();
+      t0 = t;
       this.timers.push(t);
     };
-    const t = setTimeout(tick, firstDelay);
-    this.timers.push(t);
+    let t0 = setTimeout(tick, firstDelay);
+    this.timers.push(t0);
   }
 
   event(type, data = {}) {
@@ -358,6 +401,36 @@ class Sniffer extends EventEmitter {
       }, 2500);
     }
     this.ifSig = sig;
+  }
+
+  /** Which DHCP server gave each adapter its address (finds a second, rogue router). */
+  async dhcpTick() {
+    let list = [];
+    if (IS_WIN) {
+      const r = await winCmd("ipconfig /all", 10000);
+      list = P.parseIpconfigDhcp(r.out);
+    } else if (IS_MAC) {
+      for (const dev of ["en0", "en1", "en2", "en3", "en4", "en5"]) {
+        const r = await run("/usr/sbin/ipconfig", ["getoption", dev, "server_identifier"], 3000);
+        const ip = r.out.trim();
+        if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) list.push({ adapter: dev, dhcpServer: ip, gateway: null, ip: null });
+      }
+    }
+    const prev = new Map(this.dhcp.map((d) => [d.adapter, d.dhcpServer]));
+    for (const d of list) {
+      const before = prev.get(d.adapter);
+      if (before && d.dhcpServer && before !== d.dhcpServer) this.event("dhcp_server_change", { adapter: d.adapter, from: before, to: d.dhcpServer });
+    }
+    const servers = [...new Set(list.map((d) => d.dhcpServer).filter(Boolean))];
+    this.dhcpSeen ||= new Set();
+    for (const sv of servers) {
+      if (!this.dhcpSeen.has(sv)) {
+        this.dhcpSeen.add(sv);
+        if (this.dhcpSeen.size > 1) this.event("dhcp_multiple", { servers: [...this.dhcpSeen] });
+      }
+    }
+    this.dhcp = list;
+    this.current.dhcp = list;
   }
 
   refreshNow() {

@@ -180,7 +180,33 @@ function looksLikeHotspot({ gateway, ssid }) {
   return false;
 }
 
+/** Windows `ipconfig /all`: adapter -> DHCP server, gateway, IPv4. */
+function parseIpconfigDhcp(out) {
+  const res = [];
+  let cur = null;
+  for (const raw of String(out || "").split(/\r?\n/)) {
+    if (/^\S/.test(raw) && /adapter|adapter/i.test(raw)) {
+      cur = { adapter: raw.replace(/^.*?adapter\s*/i, "").replace(/:\s*$/, "").trim(), dhcpServer: null, gateway: null, ip: null };
+      res.push(cur);
+      continue;
+    }
+    if (!cur) continue;
+    const m = raw.match(/^\s+([^:]+?)[ .]*:\s*(.*)$/);
+    const ipv4 = (v) => (v.match(/\d+\.\d+\.\d+\.\d+/) || [null])[0];
+    if (m) {
+      const k = m[1].toLowerCase();
+      if (/dhcp server|dhcp-kiszolg/.test(k)) cur.dhcpServer = ipv4(m[2]);
+      else if (/default gateway|alapértelmezett átjáró/.test(k)) cur.gateway = ipv4(m[2]) || cur.gateway;
+      else if (/ipv4/.test(k)) cur.ip = ipv4(m[2]);
+    } else if (cur.gateway === null && /^\s+\d+\.\d+\.\d+\.\d+\s*$/.test(raw)) {
+      /* continuation line of gateway list */
+    }
+  }
+  return res.filter((r) => r.dhcpServer || r.ip);
+}
+
 module.exports = {
+  parseIpconfigDhcp,
   normMac,
   parseNetshInterfaces,
   parseNetshNetworks,
