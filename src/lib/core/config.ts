@@ -2,7 +2,8 @@
 
 /** sha256 of enrollment keys baked into packaged desktop builds (the key itself never lives in the repo). */
 export const ENROLL_KEY_HASHES: readonly string[] = [
-  "e14f1b5f962cd4898615120bdc306fd5c37518a9109b0c5e4092cee8354e6fad", // v0.2.0 build
+  "e14f1b5f962cd4898615120bdc306fd5c37518a9109b0c5e4092cee8354e6fad", // early v0.2.0 test
+  "519504c84956bb09c452efc19857f39b452f75e91a6976d4cece2e5eb1955816", // v0.2.0 build
 ];
 
 export const LATEST_DESKTOP = {

@@ -61,7 +61,7 @@ function Index() {
           />
           <div className="flex-1">
             <p className="inline-block rounded-full border-[3px] border-card bg-primary px-4 py-1 font-display font-extrabold text-primary-foreground shadow-candy">
-              🐾 Prototípus 0.1
+              🐾 Prototípus 0.2 · élő AI Füzettel
             </p>
             <h1 className="mt-4 text-5xl font-extrabold leading-tight text-choco md:text-6xl">
               Szia, Terrier vagyok!

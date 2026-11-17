@@ -16,5 +16,8 @@ contextBridge.exposeInMainWorld("terrier", {
   setAutoStart: call("setAutoStart"),
   openLocationSettings: call("openLocationSettings"),
   refresh: call("refresh"),
+  addNote: call("addNote"),
+  approveTask: call("approveTask"),
+  syncNow: call("syncNow"),
   onState: (cb) => ipcRenderer.on("state", (_e, s) => cb(s)),
 });

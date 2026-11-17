@@ -66,3 +66,10 @@ describe("Terrier reads Hungarian Windows network output", () => {
     expect(P.looksLikeHotspot({ ssid: "Szinhaz-WiFi", gateway: "192.168.1.1" })).toBe(false);
   });
 });
+
+describe("ipconfig DHCP server (rogue router finder)", () => {
+  it("reads which router handed out the address", () => {
+    const out = "Wireless LAN adapter Wi-Fi:\r\n\r\n   IPv4 Address. . . . . . . . . . . : 192.168.1.23(Preferred)\r\n   Default Gateway . . . . . . . . . : 192.168.1.1\r\n   DHCP Server . . . . . . . . . . . : 192.168.1.1\r\nEthernet adapter Ethernet:\r\n   Media State . . . : Media disconnected\r\n";
+    expect(P.parseIpconfigDhcp(out)).toEqual([{ adapter: "Wi-Fi", dhcpServer: "192.168.1.1", gateway: "192.168.1.1", ip: "192.168.1.23" }]);
+  });
+});

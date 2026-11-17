@@ -40,9 +40,10 @@ function render(s) {
     setDog(s.bubble.mood || (s.mode === "asleep" ? "sleep" : "happy"));
   }
   document.querySelectorAll(".bottom .pill").forEach((p) => p.classList.remove("on"));
-  ({ home: $("#btnHome"), stats: $("#btnStats"), settings: $("#btnSettings") })[view]?.classList.add("on");
+  ({ home: $("#btnHome"), fuzet: $("#btnFuzet"), stats: $("#btnStats"), settings: $("#btnSettings") })[view]?.classList.add("on");
   if (view === "home") renderHome();
   if (view === "stats") renderStats();
+  if (view === "fuzet") renderFuzet(false);
   if (view === "settings") renderSettings(false);
 }
 
@@ -173,6 +174,44 @@ function onChip(act) {
   }
 }
 
+const STATUS_HU = { local: "📤 még nálam", queued: "⏳ sorban", running: "🧠 gondolkodom", done: "✅ kész", failed: "😿 nem sikerült", needs_approval: "✋ engedélyre vár", waiting_developer: "🛠️ fejlesztőnek", cancelled: "✖️ elvetve" };
+const ROLE_HU = { network: "Hálózati kutyus", system: "Rendszer kutyus", security: "Biztonsági kutyus", research: "Kutató kutyus", data: "Adat kutyus", memory: "Emlékező kutyus", verification: "Ellenőrző kutyus", core: "Falkavezér" };
+function renderFuzet(force) {
+  const v = $("#view");
+  const c = S.core || {};
+  const list = (c.notes || []).map((n) => `<li class="note"><div class="nh"><time>${hhmm(n.t)}</time> <span class="tag">${STATUS_HU[n.status] || esc(n.status)}</span>${n.role ? ` <span class="muted">· ${esc(ROLE_HU[n.role] || n.role)}</span>` : ""}</div><div class="nt">${esc(n.text)}</div>${n.reply ? `<div class="nr">🐶 ${esc(n.reply)}</div>` : ""}</li>`).join("");
+  const appr = (c.tasks || []).filter((t) => t.status === "needs_approval").map((t) => `<div class="q">✋ ${esc(t.title)}<div class="row"><button class="btn" data-ok="${esc(t.id)}">Mehet</button><button class="btn soft" data-no="${esc(t.id)}">Ne</button></div></div>`).join("");
+  const ai = c.ai;
+  const conn = c.connected ? `🟢 Élő AI kapcsolat · ${ai?.today?.calls ?? 0} hívás ma` : c.hasKey === false ? "⚪ Ebben a változatban nincs AI kulcs" : c.lastError ? `🟠 Most nem érem el az agyamat (${esc(c.lastError.msg)}) — a jegyzetek nálam várnak` : "⚪ Még nem kapcsolódtam";
+  const html = `${appr}<div class="panel"><h3>📒 Füzet</h3><p class="muted">Írj ide bármit: feladatot, ötletet, előadás időpontját (pl. „Ma 19:00 Hamlet”). A kutyusok a háttérben dolgoznak rajta, és szólok, ha kész.</p>
+    <textarea id="fz-text" placeholder="pl. Nézd meg, miért esik le a net a pultban este"></textarea>
+    <div class="actions"><select id="fz-kind"><option value="note">📝 Jegyzet / feladat</option><option value="problem">😣 Probléma</option><option value="question">❓ Kérdés</option><option value="solved">🎉 Megoldottam</option></select><button class="btn" id="fz-ok">Beírom</button></div>
+    <p class="muted small">${conn}</p></div>
+    <div class="panel"><h3>Bejegyzések</h3>${list ? `<ul class="notes">${list}</ul>` : `<p class="muted">Még üres a füzet. 🐾</p>`}</div>`;
+  if (!force && v.dataset.view === "fuzet") {
+    const box = $("#fz-list-wrap");
+    if (box && box.dataset.html !== html.slice(html.indexOf("Bejegyzések"))) { /* refresh lower part only */ }
+    const keep = $("#fz-text")?.value || "";
+    if (v.dataset.html === html) return;
+    v.dataset.html = html;
+    v.innerHTML = html;
+    $("#fz-text").value = keep;
+  } else {
+    v.dataset.view = "fuzet";
+    v.dataset.html = html;
+    v.innerHTML = html;
+  }
+  $("#fz-ok").onclick = async () => {
+    const t = $("#fz-text").value.trim();
+    if (!t) return $("#fz-text").focus();
+    $("#fz-text").value = "";
+    await T.addNote({ text: t, kind: $("#fz-kind").value });
+    say("Beírtam a füzetbe! A háttérben szimatolok rajta, és szólok, ha kész. 📒", "sniff", 8000);
+  };
+  v.querySelectorAll("[data-ok]").forEach((b) => (b.onclick = () => T.approveTask({ id: b.dataset.ok, ok: true })));
+  v.querySelectorAll("[data-no]").forEach((b) => (b.onclick = () => T.approveTask({ id: b.dataset.no, ok: false })));
+}
+
 function renderStats() {
   const s = S.stats, c = S.current;
   const dot = (ok) => `<span class="dot ${ok === true ? "ok" : ok === false ? "bad" : ""}"></span>`;
@@ -247,6 +286,7 @@ function goHome() {
 $("#btnClose").onclick = () => T.hide();
 $("#btnHome").onclick = () => goHome();
 $("#btnStats").onclick = () => { view = "stats"; render(S); };
+$("#btnFuzet").onclick = () => { view = "fuzet"; renderFuzet(true); render(S); T.syncNow(); };
 $("#btnSettings").onclick = () => { view = "settings"; renderSettings(true); render(S); };
 $("#btnExport").onclick = async () => {
   say("Összeszedem a csontokat… 🦴", "sniff", 3000);

@@ -1,5 +1,5 @@
 "use strict";
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, Notification, dialog, shell, screen } = require("electron");
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, Notification, dialog, shell, screen, powerMonitor } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const { Sniffer } = require("./lib/sniffer");
@@ -7,6 +7,7 @@ const { Store } = require("./lib/store");
 const area = require("./lib/area");
 const voice = require("./lib/voice");
 const report = require("./lib/report");
+const { CoreClient } = require("./lib/core-client");
 
 const IS_WIN = process.platform === "win32";
 const IS_MAC = process.platform === "darwin";
@@ -21,6 +22,9 @@ let tray, win, store, sniffer, areaState;
 let pending = []; // questions Terrier wants to ask
 let lastBubble = null;
 let quitting = false;
+let core;
+let lastSampleAt = Date.now();
+let shiftEndedFlag = false;
 
 app.on("second-instance", () => showWindow());
 
@@ -88,6 +92,8 @@ function setArea(next, evt) {
 }
 
 function doEndShift() {
+  shiftEndedFlag = true;
+  setTimeout(() => coreSync(), 2000);
   store.addEvent({ t: Date.now(), type: "shift_end" });
   store.flush();
   const bye = voice.goodbye();
@@ -149,6 +155,8 @@ function buildState() {
     events: events.slice(-40).reverse().map((e) => ({ t: e.t, type: e.type, say: voice.describeEvent(e), mood: voice.moodFor(e) })),
     pending,
     journalCount: store.journal().length,
+    core: core ? core.view() : null,
+    dhcp: c.dhcp || [],
   };
 }
 
@@ -218,6 +226,7 @@ async function exportReport() {
 
 function wireSniffer() {
   sniffer.on("sample", (s) => {
+    lastSampleAt = Date.now();
     if (areaState.mode !== "asleep") store.addSample(s);
   });
   sniffer.on("scan", (s) => {
@@ -254,7 +263,75 @@ function wireSniffer() {
   });
 }
 
+// ---------- CORE sync (cloud brain) ----------
+function coreSummary() {
+  const { samples, events } = todayData();
+  const st = report.statsFor(samples, events, store.wifiSeen);
+  const c = sniffer.current;
+  const avg = (k) => { const v = samples.map((x) => x[k]).filter((x) => typeof x === "number"); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
+  const gw = samples.filter((x) => x.gwok != null);
+  return {
+    mode: areaState.mode, quiet: Boolean(store.config.quiet), location: store.location.label || null,
+    current: {
+      internetOk: c.internetOk, internetTcpMs: c.internetMs, dnsOk: c.dnsOk, dnsMs: c.dnsMs, gatewayOk: c.gatewayOk, gatewayPingMs: c.gatewayMs,
+      gateway: c.gateway, ssid: c.wifi?.ssid || null, signal: c.wifi?.signal ?? null, onHotspot: Boolean(c.onHotspot),
+      wiredCount: (c.adapters || []).filter((a) => a.wired && a.up).length, cpuBusy: c.cpuBusy,
+    },
+    today: {
+      samples: samples.length, internetUptimePct: st.internetUptimePct ?? null, avgInternetMs: avg("ims"), avgGatewayMs: avg("gw"), avgDnsMs: avg("dns"),
+      gatewayLossPct: gw.length ? Math.round((100 * gw.filter((x) => !x.gwok).length) / gw.length) : null, outages: st.outages ?? null, wifiCount: st.wifiCount ?? null,
+    },
+    recentEvents: events.slice(-30).map((e) => ({ type: String(e.type).slice(0, 40), minutesAgo: Math.round((Date.now() - e.t) / 60000) })),
+  };
+}
+async function coreSync() {
+  if (!core) return;
+  const { events } = todayData();
+  const ev = events.slice(-300).map((e) => ({ id: `${e.t}-${e.type}`.slice(0, 80), t: e.t, type: String(e.type).slice(0, 40), data: e }));
+  const done = await core.sync({ summary: coreSummary(), events: ev, mode: areaState.mode, shiftEnded: shiftEndedFlag, dayKey: store.day() });
+  shiftEndedFlag = false;
+  for (const n of done) {
+    store.append("fuzet-replies.jsonl", { t: Date.now(), clientId: n.clientId, text: n.text, reply: n.reply, role: n.role });
+    if (!store.config.quiet) notify("Terrier 🐾", "Kiszimatoltam, amit a Füzetbe írtál! Kattints rám. 📒");
+  }
+  if (done.length) say("Vau! Válaszoltam a Füzetben! 📒", "happy");
+  pushState();
+}
+
+// ---------- watchdog: the nose must never freeze again ----------
+function startWatchdog() {
+  setInterval(() => {
+    const quietFactor = store.config.quiet ? 6 : 1;
+    const limit = areaState.mode === "asleep" ? 30 * 60000 : 90000 * quietFactor;
+    if (Date.now() - lastSampleAt > limit) {
+      store.addEvent({ t: Date.now(), type: "watchdog_restart", silentSec: Math.round((Date.now() - lastSampleAt) / 1000) });
+      lastSampleAt = Date.now();
+      sniffer.restart("no_sample");
+    }
+  }, 30000);
+  powerMonitor.on("suspend", () => store.addEvent({ t: Date.now(), type: "pc_sleep" }));
+  powerMonitor.on("resume", () => {
+    store.addEvent({ t: Date.now(), type: "pc_wake" });
+    lastSampleAt = Date.now();
+    sniffer.restart("resume");
+  });
+}
+
 function setupIpc() {
+  ipcMain.handle("addNote", (_e, { text, kind }) => {
+    const t = String(text || "").trim();
+    if (!t) return null;
+    const n = core.addNote(t, ["note", "problem", "solved", "question"].includes(kind) ? kind : "note");
+    store.addJournal({ t: n.t, kind: "fuzet", text: t, loc: store.location.label || undefined });
+    setTimeout(() => coreSync(), 1000);
+    pushState();
+    return n;
+  });
+  ipcMain.handle("approveTask", async (_e, { id, ok }) => {
+    try { await core.approve(id, ok); } catch { /* retried via status */ }
+    coreSync();
+  });
+  ipcMain.handle("syncNow", () => coreSync());
   ipcMain.handle("getState", () => buildState());
   ipcMain.handle("hide", () => win?.hide());
   ipcMain.handle("endShift", () => doEndShift());
@@ -336,6 +413,10 @@ app.whenReady().then(() => {
   applyLoginItem();
   createWindow();
   sniffer.start();
+  core = new CoreClient(store.dir, app.getVersion());
+  startWatchdog();
+  setTimeout(() => coreSync(), 15000);
+  setInterval(() => coreSync(), 5 * 60000);
   if (!area.isConfigured(store.config)) {
     pending.push({ id: "setup", kind: "setup", text: "Segíts nekem! Melyik wifi a színházé? Így tudom, mikor kell szimatolnom és mikor pihenhetek. 🎭" });
   }
