@@ -2,7 +2,8 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, Notification, dialog, shell, screen, powerMonitor } = require("electron");
 const path = require("path");
 const fs = require("fs");
-const { Sniffer } = require("./lib/sniffer");
+const { Sniffer, run: runCmd } = require("./lib/sniffer");
+const repair = require("./lib/repair");
 const { Store } = require("./lib/store");
 const area = require("./lib/area");
 const voice = require("./lib/voice");
@@ -253,7 +254,7 @@ function wireSniffer() {
     if (changed || event) setArea(state, event);
     else store.saveState(state);
   });
-  sniffer.on("update", () => pushState());
+  sniffer.on("update", () => { pushState(); maybeAutoRepair(); });
   sniffer.on("error", (e) => {
     try {
       store.append("errors.jsonl", { t: Date.now(), msg: String(e?.stack || e) });
@@ -261,6 +262,61 @@ function wireSniffer() {
       /* ignore */
     }
   });
+}
+
+// ---------- self-repair: flush DNS / renew IP, verify, learn ----------
+let repairing = false;
+function repairData() {
+  return store.readJson("repair.json", { stats: repair.initialStats(), history: [] });
+}
+function waitForInternet(ms) {
+  return new Promise((resolve) => {
+    const end = Date.now() + ms;
+    const check = async () => {
+      try { await sniffer.fastTick(); } catch { /* ignore */ }
+      if (sniffer.current.internetOk && sniffer.current.dnsOk !== false) return resolve(true);
+      if (Date.now() > end) return resolve(false);
+      setTimeout(check, 5000);
+    };
+    setTimeout(check, 4000);
+  });
+}
+async function maybeAutoRepair() {
+  if (repairing || !store) return;
+  const c = sniffer.current;
+  const symptom = repair.symptomOf(c);
+  if (!symptom) return;
+  const d = repairData();
+  const gate = repair.mayRepair({ mode: areaState.mode, quiet: store.config.quiet, autoRepair: store.config.autoRepair, history: d.history, now: Date.now(), failStreak: Math.max(sniffer.failStreak, c.dnsOk === false ? 2 : 0) });
+  if (!gate.ok) return;
+  repairing = true;
+  try {
+    const steps = repair.plan(symptom, d.stats);
+    say("Szimatolok... valami nem jó a netben. Megpróbálom megjavítani! 🔧", "curious");
+    let fixed = false;
+    for (const action of steps) {
+      const t0 = Date.now();
+      const outputs = [];
+      for (const [cmd, args, to] of repair.commandsFor(action, process.platform)) {
+        const r = await runCmd(cmd, args, to);
+        outputs.push({ cmd: `${cmd} ${args.join(" ")}`, ok: r.ok, err: r.err ? String(r.err).slice(0, 200) : undefined });
+      }
+      const recovered = await waitForInternet(45000);
+      const ev = { t: Date.now(), type: "auto_repair", symptom, action, recovered, sec: Math.round((Date.now() - t0) / 1000), gateway: sniffer.current.gateway, steps: outputs };
+      store.addEvent(ev);
+      store.append("repairs.jsonl", ev);
+      d.stats = repair.learn(d.stats, symptom, action, recovered);
+      d.history = [...d.history, { t: Date.now(), symptom, action, recovered }].slice(-200);
+      store.writeJson("repair.json", d);
+      if (recovered) { fixed = true; break; }
+    }
+    say(fixed ? "Vau! Megjavítottam, újra van internet! 🐾" : "Most nem sikerült megjavítanom. Feljegyeztem, és tanulok belőle. 🐶", fixed ? "happy" : "curious");
+    if (fixed && !store.config.quiet) notify("Terrier 🔧", "Megjavítottam az internetet!");
+    setTimeout(() => coreSync(), 2000);
+  } finally {
+    repairing = false;
+    pushState();
+  }
 }
 
 // ---------- CORE sync (cloud brain) ----------
@@ -281,6 +337,7 @@ function coreSummary() {
       samples: samples.length, internetUptimePct: st.internetUptimePct ?? null, avgInternetMs: avg("ims"), avgGatewayMs: avg("gw"), avgDnsMs: avg("dns"),
       gatewayLossPct: gw.length ? Math.round((100 * gw.filter((x) => !x.gwok).length) / gw.length) : null, outages: st.outages ?? null, wifiCount: st.wifiCount ?? null,
     },
+    repairs: (() => { const d = repairData(); return { stats: d.stats, last: d.history.slice(-10) }; })(),
     recentEvents: events.slice(-30).map((e) => ({ type: String(e.type).slice(0, 40), minutesAgo: Math.round((Date.now() - e.t) / 60000) })),
   };
 }

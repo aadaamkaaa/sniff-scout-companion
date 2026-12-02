@@ -440,4 +440,4 @@ class Sniffer extends EventEmitter {
   }
 }
 
-module.exports = { Sniffer };
+module.exports = { Sniffer, run };
