@@ -21,3 +21,5 @@
 - [x] Auto-save: keep every napló locally and send it to CORE automatically when Élő AI is on
 - [x] Repackage v0.2.0 ZIPs and update download page
 - [ ] Later: P4 memory consolidation, P6 self-correction, P7 multi-device sync, P8 network map / digital server room, P9 Android
+
+- [ ] Learned repair: "ipconfig /release + /renew" fixed internet once — add as approved one-click repair action (renew_ip), CORE suggests it when DHCP/gateway mismatch; blocked on Publish (desktop cannot reach CORE until published).
