@@ -9,6 +9,8 @@ const area = require("./lib/area");
 const voice = require("./lib/voice");
 const report = require("./lib/report");
 const { CoreClient } = require("./lib/core-client");
+const portLib = require("./lib/port");
+const hunt = require("./lib/cablehunt");
 
 const IS_WIN = process.platform === "win32";
 const IS_MAC = process.platform === "darwin";
@@ -155,6 +157,9 @@ function buildState() {
     bubble: lastBubble,
     events: events.slice(-40).reverse().map((e) => ({ t: e.t, type: e.type, say: voice.describeEvent(e), mood: voice.moodFor(e) })),
     pending,
+    portScan: { running: portScan.running, last: portScan.last && { place: portScan.last.place, ok: Boolean(portScan.last.found), t: portScan.last.t } },
+    hunt: huntState ? { active: huntState.active, started: huntState.started } : null,
+    hasCable: Boolean(sniffer && wiredAdapter()),
     journalCount: store.journal().length,
     core: core ? core.view() : null,
     dhcp: c.dhcp || [],
@@ -237,7 +242,7 @@ function wireSniffer() {
     if (areaState.mode === "asleep") return;
     const saved = store.addEvent(e);
     if (!saved) return;
-    if (e.type === "cable_in") {
+    if (e.type === "cable_in" && !pending.some((p) => String(p.id).startsWith("hunt-"))) {
       const id = `cable-${e.t}`;
       store.addCable({ id, t: e.t, adapter: e.adapter, speed: e.speed, gatewayMac: e.gatewayMac, loc: store.location.label || null, note: null });
       pending = pending.filter((p) => p.kind !== "cable");
@@ -262,6 +267,92 @@ function wireSniffer() {
       /* ignore */
     }
   });
+}
+
+// ---------- which switch port? (smart switch announcement + unplug hunt) ----------
+let portScan = { running: false, last: null };
+let huntState = null, huntTimer = null;
+
+function wiredAdapter() {
+  return (sniffer.current.adapters || []).find((a) => a.wired && a.up && !a.virtual) || null;
+}
+
+async function askSwitch() {
+  if (portScan.running) return { ok: false, why: "running" };
+  const a = wiredAdapter();
+  if (!a) { say("Nem érzek bedugott kábelt 🔌 Dugd be, és próbáljuk újra!", "curious"); return { ok: false, why: "no_cable" }; }
+  portScan = { running: true, last: portScan.last, started: Date.now() };
+  say("Fülelek a kábelen… 👂 Egy okos switch kb. egy percen belül bemutatkozik. Ehhez a gép egyszer engedélyt kér.", "curious", 70000);
+  pushState();
+  const dir = app.getPath("temp");
+  const out = path.join(dir, "terrier-port.txt");
+  try { fs.unlinkSync(out); } catch { /* none */ }
+  let text = "";
+  try {
+    if (IS_WIN) {
+      const etl = path.join(dir, "terrier-port.etl"), ps1 = path.join(dir, "terrier-port.ps1");
+      fs.writeFileSync(ps1, [
+        "pktmon stop 2>$null | Out-Null", "pktmon filter remove | Out-Null",
+        "pktmon filter add TerrierLLDP -d 0x88CC | Out-Null", "pktmon filter add TerrierCDP -m 01-00-0C-CC-CC-CC | Out-Null",
+        `pktmon start --capture --pkt-size 0 --file-name "${etl}" | Out-Null`, `Start-Sleep -Seconds ${portLib.CAPTURE_SEC}`,
+        "pktmon stop | Out-Null", "pktmon filter remove | Out-Null", `pktmon etl2txt "${etl}" --out "${out}" --hex | Out-Null`,
+      ].join("\r\n"));
+      await runCmd("powershell.exe", ["-NoProfile", "-Command", `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File "${ps1}"'`], (portLib.CAPTURE_SEC + 60) * 1000);
+    } else if (IS_MAC) {
+      const dev = (a.name.match(/\((en\d+)\)/) || [])[1] || "en0";
+      const sh = path.join(dir, "terrier-port.sh");
+      fs.writeFileSync(sh, `/usr/sbin/tcpdump -i ${dev} -c 1 -xx -s 1500 'ether proto 0x88cc or ether dst 01:00:0c:cc:cc:cc' > "${out}" 2>&1 &\nP=$!\nfor i in $(seq ${portLib.CAPTURE_SEC}); do kill -0 $P 2>/dev/null || break; sleep 1; done\nkill $P 2>/dev/null\nchmod 644 "${out}"\n`);
+      await runCmd("/usr/bin/osascript", ["-e", `do shell script "/bin/sh '${sh}'" with administrator privileges`], (portLib.CAPTURE_SEC + 60) * 1000);
+    }
+    text = fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "";
+  } catch { /* handled below */ }
+  const found = portLib.findPort(text);
+  const res = { t: Date.now(), adapter: a.name, gatewayMac: sniffer.current.gatewayMac, found, heard: Boolean(text), place: portLib.describe(found) };
+  portScan = { running: false, last: res };
+  store.append("ports.jsonl", res);
+  store.addEvent({ t: res.t, type: "switch_port", ok: Boolean(found), place: res.place, proto: found?.proto || null });
+  if (found) say(`Megvan! 🎉 Ez a kábel ide megy: ${res.place}`, "happy", 30000);
+  else if (!text) say("Nem kaptam engedélyt a füleléshez, vagy nem sikerült elindítani 🙈 Próbáljuk újra, vagy keressük meg kihúzással!", "curious", 20000);
+  else say("Egy percig füleltem, de a switch nem mutatkozott be 🤷 Valószínűleg egyszerű, „buta” switch. Keressük meg kihúzással!", "curious", 20000);
+  pushState();
+  return { ok: true, ...res };
+}
+
+function stopHunt(why) {
+  clearInterval(huntTimer); huntTimer = null;
+  if (huntState?.active) huntState = { ...huntState, active: false, why: why || "stopped" };
+  pushState();
+}
+
+async function huntTick() {
+  await sniffer.adapterTick().catch(() => {});
+  huntState = hunt.step(huntState, sniffer.current.adapters, Date.now());
+  if (huntState.found) {
+    stopHunt();
+    const id = `hunt-${huntState.found.at}`;
+    store.addCable({ id, t: huntState.found.at, adapter: huntState.found.adapter, gatewayMac: sniffer.current.gatewayMac, loc: store.location.label || null, note: null, via: "hunt" });
+    store.addEvent({ t: huntState.found.at, type: "cable_hunt_found", adapter: huntState.found.adapter, afterSec: huntState.found.afterSec });
+    pending = pending.filter((p) => p.kind !== "cable");
+    pending.unshift({ id, kind: "cable", text: "MOST! 🐶❗ Épp az én kábelemet húzták ki! Melyik switch melyik portjából jött ki? (pl. „szerverszoba, 2. TP-Link, 14-es port”) Utána nyugodtan dugjátok vissza." });
+    notify("Terrier 🔌", "Megvan a kábel! Épp ezt húzták ki.");
+    say("MOST! Ez volt az én kábelem! 🎉 Írd be, melyik portból jött ki.", "happy", 60000);
+    showWindow();
+  } else if (!huntState.active) {
+    stopHunt();
+    say("15 percig figyeltem, de az én kábelemet nem húzták ki. Próbáljuk újra később! 🐾", "curious");
+  }
+  pushState();
+}
+
+function startHunt() {
+  const h = hunt.start(sniffer.current.adapters, Date.now());
+  if (!h.active) { say("Nem érzek bedugott kábelt 🔌 Dugd be a laptopba, és kezdhetjük!", "curious"); return { ok: false, why: h.why }; }
+  huntState = h;
+  clearInterval(huntTimer);
+  huntTimer = setInterval(() => { huntTick().catch(() => {}); }, 3000);
+  say("Figyelek! 👀 Most a szerverszobában húzzátok ki a kábeleket egyenként, pár másodpercre. Amint az enyém megszakad, szólok!", "curious", 60000);
+  pushState();
+  return { ok: true };
 }
 
 // ---------- self-repair: flush DNS / renew IP, verify, learn ----------
@@ -389,6 +480,9 @@ function setupIpc() {
     coreSync();
   });
   ipcMain.handle("syncNow", () => coreSync());
+  ipcMain.handle("askSwitch", () => askSwitch());
+  ipcMain.handle("startHunt", () => startHunt());
+  ipcMain.handle("stopHunt", () => { stopHunt("stopped"); say("Rendben, abbahagytam a kábelkeresést. 🐾", "happy"); return true; });
   ipcMain.handle("getState", () => buildState());
   ipcMain.handle("hide", () => win?.hide());
   ipcMain.handle("endShift", () => doEndShift());

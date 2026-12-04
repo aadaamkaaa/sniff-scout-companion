@@ -19,5 +19,8 @@ contextBridge.exposeInMainWorld("terrier", {
   addNote: call("addNote"),
   approveTask: call("approveTask"),
   syncNow: call("syncNow"),
+  askSwitch: call("askSwitch"),
+  startHunt: call("startHunt"),
+  stopHunt: call("stopHunt"),
   onState: (cb) => ipcRenderer.on("state", (_e, s) => cb(s)),
 });

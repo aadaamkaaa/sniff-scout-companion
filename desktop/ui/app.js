@@ -62,10 +62,12 @@ function renderHome() {
   const html = (S.pending || [])
     .map((q) => {
       if (q.kind === "setup") return `<div class="q">${esc(q.text)}<div class="row"><button class="btn" data-setup>Megmutatom</button><button class="btn soft" data-dismiss="${esc(q.id)}">Később</button></div></div>`;
-      if (q.kind === "cable") return `<div class="q">${esc(q.text)}<input type="text" data-cable-input="${esc(q.id)}" placeholder="pl. 32-es kábel, 4-es doboz" /><div class="row"><button class="btn" data-cable="${esc(q.id)}">Megjegyzed?</button><button class="btn soft" data-dismiss="${esc(q.id)}">Nem tudom</button></div></div>`;
+      if (q.kind === "cable") return `<div class="q">${esc(q.text)}<input type="text" data-cable-input="${esc(q.id)}" placeholder="pl. szerverszoba, 2. switch, 14-es port" /><div class="row"><button class="btn" data-cable="${esc(q.id)}">Megjegyzed?</button>${String(q.id).startsWith("hunt-") ? "" : `<button class="btn soft" data-askswitch>🔎 Kérdezd meg a switchet</button>`}<button class="btn soft" data-dismiss="${esc(q.id)}">Nem tudom</button></div></div>`;
       return "";
     })
-    .join("") + (S.current.scanIssue === "location"
+    .join("") + (S.hunt?.active
+      ? `<div class="q">👀 Kábelkeresés folyamatban… Húzzátok ki egyenként a kábeleket a szerverszobában, és szólok, amikor az enyém megszakad.<div class="row"><button class="btn soft" data-stophunt>Abbahagyom</button></div></div>`
+      : "") + (S.portScan?.running ? `<div class="q">👂 Fülelek a kábelen, kb. egy perc…</div>` : "") + (S.current.scanIssue === "location"
       ? `<div class="q">Nem látom a wifik nevét 🙈 A géped kéri, hogy engedélyezd a „Helymeghatározást” az asztali alkalmazásoknak — csak így tudom kiszimatolni a wifiket.<div class="row"><button class="btn" data-loc>Beállítások megnyitása</button></div></div>`
       : "");
   if (p.dataset.html !== html) {
@@ -73,6 +75,8 @@ function renderHome() {
     p.innerHTML = html;
     p.querySelector("[data-setup]")?.addEventListener("click", () => openSetup());
     p.querySelector("[data-loc]")?.addEventListener("click", () => T.openLocationSettings());
+    p.querySelector("[data-askswitch]")?.addEventListener("click", () => T.askSwitch());
+    p.querySelector("[data-stophunt]")?.addEventListener("click", () => T.stopHunt());
     p.querySelectorAll("[data-dismiss]").forEach((b) => b.addEventListener("click", () => T.dismissPending(b.dataset.dismiss)));
     p.querySelectorAll("[data-cable]").forEach((b) =>
       b.addEventListener("click", async () => {
@@ -156,6 +160,18 @@ function onChip(act) {
       fields: [{ name: "text", label: "Mit szeretnél tudni?", ph: "pl. miért gyenge a wifi a nagyszínpadon?" }],
       onDone: () => say("Felírtam! Amikor elküldöd a szimat-naplót, ezt is megkapják. 📝", "happy"),
     });
+  }
+  if (act === "cable") {
+    say("Kiderítjük, hova megy a kábel! 🔌🐾", "sniff");
+    view = "form";
+    const v = $("#view");
+    v.dataset.view = "form";
+    const last = S.portScan?.last?.ok ? `<p class="muted">Legutóbb ezt találtam: ${esc(S.portScan.last.place)}</p>` : "";
+    v.innerHTML = `<div class="panel"><h3>🔌 Hova megy a kábel?</h3><p class="muted">Dugd be a kábelt a laptopba, aztán válassz:</p><p><b>🔎 Megkérdezem a switchet.</b> Ha okos switch van a túlvégen, egy percen belül megmondja a nevét és a port számát. A gép egyszer engedélyt kér.</p><p><b>🐾 Keressük meg kihúzással.</b> Valaki a szerverszobában egyenként, pár másodpercre kihúzza a kábeleket. Amikor az enyém megszakad, szólok.</p>${last}${S.hasCable ? "" : `<p class="muted">Most nem érzek bedugott kábelt.</p>`}<div class="actions"><button class="btn soft" id="fBack">Mégse</button><button class="btn soft" id="fHunt">🐾 Kihúzással</button><button class="btn" id="fAsk">🔎 Switch</button></div></div>`;
+    $("#fBack").onclick = () => goHome();
+    $("#fAsk").onclick = () => { T.askSwitch(); goHome(); };
+    $("#fHunt").onclick = () => { T.startHunt(); goHome(); };
+    return;
   }
   if (act === "place") {
     say("Hol vagyunk most? Így megtanulom, hol milyen wifi szagú a levegő! 🗺️", "sniff");

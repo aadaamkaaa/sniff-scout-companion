@@ -39,3 +39,4 @@ use the editor.
 - The desktop enrollment key is injected only at packaging time (`desktop/enroll.key`, gitignored); only its sha256 lives in `src/lib/core/config.ts`.
 - Every OS command in the sniffer has a hard kill deadline and main.js runs a watchdog that restarts the loops, because a hung Windows command froze v0.1 for 8 hours.
 - Self-repair rules (when to flush DNS / renew IP, learning from outcomes) live in `desktop/lib/repair.js` as pure functions tested by `src/test/terrier-repair.test.ts`; main.js only runs the commands, so the decision logic stays testable.
+- Switch-port finding lives in `desktop/lib/port.js` (LLDP/CDP parsers, tested by `src/test/terrier-port.test.ts`) and the unplug hunt in `desktop/lib/cablehunt.js`; the capture itself needs one admin prompt (pktmon / tcpdump) and only runs when the owner asks, because dumb switches send nothing and we never guess a port.

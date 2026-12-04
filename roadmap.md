@@ -23,3 +23,5 @@
 - [ ] Later: P4 memory consolidation, P6 self-correction, P7 multi-device sync, P8 network map / digital server room, P9 Android
 
 - [ ] Learned repair: "ipconfig /release + /renew" fixed internet once — add as approved one-click repair action (renew_ip), CORE suggests it when DHCP/gateway mismatch; blocked on Publish (desktop cannot reach CORE until published).
+- [x] Cable → switch port: ask a smart switch (LLDP/CDP, one admin prompt) or "Keressük meg kihúzással" unplug hunt; learned answers saved per cable (v0.2.1)
+- [ ] Owner: tell which switch models are in the server room (decides whether the smart-switch answer can work)
