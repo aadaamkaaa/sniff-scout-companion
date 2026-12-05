@@ -31,6 +31,7 @@ export type Database = {
           revoked: boolean
           token_hash: string
         }
+        ComputedFields: never
         Insert: {
           app_version?: string | null
           breed?: string
@@ -80,6 +81,7 @@ export type Database = {
           role: string
           task_id: string | null
         }
+        ComputedFields: never
         Insert: {
           agent_id?: string | null
           created_at?: string
@@ -135,6 +137,7 @@ export type Database = {
           t: string
           type: string
         }
+        ComputedFields: never
         Insert: {
           agent_id: string
           client_event_id: string
@@ -177,6 +180,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           agent_id?: string | null
           confidence?: number
@@ -222,7 +226,7 @@ export type Database = {
       }
       core_messages: {
         Row: {
-          content: Json
+          content: NonNullable<Json>
           created_at: string
           from_role: string
           id: string
@@ -230,8 +234,9 @@ export type Database = {
           task_id: string
           to_role: string
         }
+        ComputedFields: never
         Insert: {
-          content: Json
+          content: NonNullable<Json>
           created_at?: string
           from_role: string
           id?: string
@@ -240,7 +245,7 @@ export type Database = {
           to_role: string
         }
         Update: {
-          content?: Json
+          content?: NonNullable<Json>
           created_at?: string
           from_role?: string
           id?: string
@@ -285,6 +290,7 @@ export type Database = {
           urgency: number
           verification: Json | null
         }
+        ComputedFields: never
         Insert: {
           agent_id: string
           assigned_role?: string | null
