@@ -1,5 +1,8 @@
 # Terrier roadmap
 
+- [x] Network inventory + evidence-based connections + automatic wifi fingerprint places; optional place names, local persistence, 39 tests, v0.3.0 Windows/Mac downloads
+- [ ] On-site network-map verification on Windows/Mac (blocked: needs owner's theatre network; OS outputs were simulated in automated checks)
+
 - [x] Installable prototype (Windows, Mac Apple chip, Mac Intel) with tray puppy, chat chips, network sniffing
 - [x] Auto wake on theatre wifi / router, goodbye after leaving, manual "Vége a műszaknak"
 - [x] Szimat-napló export file to send back for the next version
@@ -20,7 +23,7 @@
 - [ ] One-click network repair (suggest-only for now)
 - [x] Auto-save: keep every napló locally and send it to CORE automatically when Élő AI is on
 - [x] Repackage v0.2.0 ZIPs and update download page
-- [ ] Later: P4 memory consolidation, P6 self-correction, P7 multi-device sync, P8 network map / digital server room, P9 Android
+- [ ] Later: P4 memory consolidation, P6 self-correction, P7 multi-device sync, P8 full digital server room (basic network map shipped in v0.3.0), P9 Android
 
 - [ ] Learned repair: "ipconfig /release + /renew" fixed internet once — add as approved one-click repair action (renew_ip), CORE suggests it when DHCP/gateway mismatch; blocked on Publish (desktop cannot reach CORE until published).
 - [x] Cable → switch port: ask a smart switch (LLDP/CDP, one admin prompt) or "Keressük meg kihúzással" unplug hunt; learned answers saved per cable (v0.2.1)

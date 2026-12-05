@@ -84,6 +84,7 @@ function buildExport(store, current, version) {
     events: events.map((e) => ({ ...e, time: new Date(e.t).toISOString(), say: describeEvent(e) })),
     journal: store.journal().map((j) => ({ ...j, time: new Date(j.t).toISOString() })),
     cables: store.cables,
+    networkMap: store.readJson("network-map.json", null),
     wifiSeen: Object.values(store.wifiSeen).sort((a, b) => b.count - a.count),
     currentSnapshot: current,
     recentScans: scans.slice(-600),

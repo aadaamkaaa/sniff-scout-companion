@@ -3,6 +3,7 @@
 // gateway = ICMP ping, DNS = system resolver lookup.
 
 export type Level = "fact" | "likely" | "hypothesis";
+import type { NetworkSummary } from "./network-summary";
 export interface Finding {
   code: string;
   level: Level;
@@ -11,6 +12,7 @@ export interface Finding {
 }
 
 export interface AgentSummary {
+  networkMap?: NetworkSummary;
   mode?: string | null;
   quiet?: boolean | null;
   breed?: string | null;
@@ -59,6 +61,13 @@ export function evidenceOf(s: AgentSummary | null | undefined): Evidence {
   };
   put("current", s.current ?? null);
   put("today", s.today ?? null);
+  if (s.networkMap) {
+    out["network.deviceCount"] = s.networkMap.devices.length;
+    // Preserve provenance and time: adjacency and wifi fingerprints aren't exact rooms/cables.
+    out["network.observedDevices"] = s.networkMap.devices.map((d) => `${d.name || "Ismeretlen"} | ${d.ip || "IP ismeretlen"} | ${d.role || "eszköz"} | ${d.evidence || ""} | ${d.lastSeen}`).join("; ");
+    out["network.observedLinks"] = s.networkMap.edges.map((e) => `${e.from} → ${e.to} | ${e.kind} | ${e.evidence} | ${e.lastSeen}`).join("; ");
+    out["network.places"] = s.networkMap.places.map((p) => `${p.label} (${p.named ? "gazdi neve" : "becsült wifi-körzet, nem szoba/emelet"})`).join("; ");
+  }
   if (s.mode != null) out["agent.mode"] = s.mode;
   if (s.quiet != null) out["agent.quiet"] = s.quiet;
   if (s.location) out["agent.location"] = s.location;

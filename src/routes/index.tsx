@@ -6,9 +6,9 @@ import terrierHappy from "@/assets/terrier-happy.webp";
 import terrierSniff from "@/assets/terrier-sniff.webp";
 import terrierSleep from "@/assets/terrier-sleep.webp";
 import terrierCurious from "@/assets/terrier-curious.webp";
-import winZip from "@/assets/Terrier-Windows.zip.asset.json";
-import macArmZip from "@/assets/Terrier-Mac-AppleChip.zip.asset.json";
-import macIntelZip from "@/assets/Terrier-Mac-Intel.zip.asset.json";
+import winZip from "@/assets/Terrier-v0.3.0-network-Windows.zip.asset.json";
+import macArmZip from "@/assets/Terrier-v0.3.0-network-Mac-AppleChip.zip.asset.json";
+import macIntelZip from "@/assets/Terrier-v0.3.0-network-Mac-Intel.zip.asset.json";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -61,7 +61,7 @@ function Index() {
           />
           <div className="flex-1">
             <p className="inline-block rounded-full border-[3px] border-card bg-primary px-4 py-1 font-display font-extrabold text-primary-foreground shadow-candy">
-              🐾 Prototípus 0.2.1 · élő AI Füzettel, kábelkereső
+              🐾 Prototípus 0.3.0 · hálózati térképpel
             </p>
             <h1 className="mt-4 text-5xl font-extrabold leading-tight text-choco md:text-6xl">
               Szia, Terrier vagyok!

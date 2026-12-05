@@ -232,7 +232,7 @@ class Sniffer extends EventEmitter {
     Object.assign(c, {
       internetOk, internetMs: internetMs && Math.round(internetMs),
       dnsOk: d.ok, dnsMs: d.ms,
-      gateway: route?.gateway || null, localIp: route?.localIp || c.localIp,
+      gateway: route?.gateway || null, localIp: route?.localIp || (route?.iface ? (os.networkInterfaces()[route.iface] || []).find((a) => a.family === "IPv4")?.address : null) || null,
       gatewayOk: gw.ok, gatewayMs: gw.ms,
       cpuBusy: this.cpuBusy, updatedAt: Date.now(),
     });

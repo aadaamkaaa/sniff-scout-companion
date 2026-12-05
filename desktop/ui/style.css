@@ -133,3 +133,34 @@ input[type=checkbox] { accent-color: var(--pink-deep); width: 16px; height: 16px
 .small{font-size:11px}
 #fz-kind{border-radius:10px;padding:6px;border:1px solid rgba(0,0,0,.15);font:inherit}
 .bottom .pill{padding:6px 8px;font-size:12px}
+
+.map-page { background: var(--cream); padding: 10px; border-radius: 8px; }
+.map-heading, .map-tabs, .map-controls, .map-name { display: flex; gap: 6px; align-items: center; }
+.map-heading { justify-content: space-between; }
+.map-heading h3 { margin: 0; font-family: "Baloo 2"; }
+.map-tabs { margin-top: 8px; flex-wrap: wrap; }
+.map-tabs .btn { padding: 6px 8px; font-size: 12px; }
+.map-tabs .selected { background: var(--mint); }
+.map-controls { margin-bottom: 10px; }
+.map-controls select { min-width: 0; width: 48%; font: inherit; font-size: 12px; background: var(--white); color: var(--ink); border: 1px solid var(--peach); padding: 8px 2px; border-radius: 8px; }
+.map-controls input { min-width: 0; width: 52%; }
+.map-page h4 { margin: 12px 0 6px; font-size: 13px; }
+.map-node { min-width: 0; overflow-wrap: anywhere; background: var(--sky); padding: 8px; border-radius: 6px; font-size: 12px; }
+.map-node b, .map-node span { display: block; }
+.map-node span { font-size: 11px; }
+.map-link { padding: 8px 0; border-bottom: 1px solid var(--peach); }
+.map-link .map-node:last-child { background: var(--mint); }
+.map-wire { border-left: 3px solid var(--ok); margin: 0 0 0 14px; padding: 6px 12px; font-size: 11px; overflow-wrap: anywhere; }
+.map-wire.logical { border-left-style: dashed; border-color: var(--ink-soft); }
+.map-wire small { display: block; color: var(--ink-soft); }
+.map-subnet { border-top: 1px solid var(--peach); padding: 10px 0; font-size: 12px; }
+.map-neighbors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.map-devices, .map-places { list-style: none; padding: 0; margin: 0; user-select: text; }
+.map-devices li, .map-places li { border-top: 1px solid var(--peach); padding: 10px 0; overflow-wrap: anywhere; }
+.map-devices b, .map-devices span, .map-devices code, .map-devices small, .map-places span, .map-places small { display: block; font-size: 12px; }
+.map-devices small, .map-places small { color: var(--ink-soft); font-size: 11px; }
+.map-name { margin-top: 6px; }
+.map-name input { min-width: 0; }
+.btn:disabled { cursor: not-allowed; opacity: .5; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

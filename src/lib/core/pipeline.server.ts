@@ -118,7 +118,7 @@ Rules:
 }
 
 async function msg(db: Db, taskId: string, from: AgentRole | "owner", to: AgentRole | "owner", kind: string, content: unknown) {
-  await db.from("core_messages").insert({ task_id: taskId, from_role: from, to_role: to, kind, content: content as Json });
+  await db.from("core_messages").insert({ task_id: taskId, from_role: from, to_role: to, kind, content: (content ?? {}) as NonNullable<Json> });
 }
 
 export async function runTask(db: Db, agent: Agent, task: Task) {

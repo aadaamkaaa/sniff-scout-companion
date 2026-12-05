@@ -8,7 +8,7 @@ export const ENROLL_KEY_HASHES: readonly string[] = [
 ];
 
 export const LATEST_DESKTOP = {
-  version: "0.2.1",
+  version: "0.3.0",
   downloadUrl: "https://project--077a6b3e-a63b-4db5-a853-62b7c15812ff.lovable.app/",
 } as const;
 

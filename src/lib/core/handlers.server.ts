@@ -6,6 +6,7 @@ import { diagnose, type AgentSummary } from "./instinct";
 import { AI_PROVIDER, ROLE_INFO } from "./models";
 import { basePriority } from "./priority";
 import { publicTask, runTask } from "./pipeline.server";
+import { NetworkSummaryZ } from "./network-summary";
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
@@ -98,6 +99,7 @@ const SummaryZ = z.object({
     .nullable()
     .optional(),
   recentEvents: z.array(z.object({ type: z.string().max(40), minutesAgo: z.number() })).max(30).nullable().optional(),
+  networkMap: NetworkSummaryZ.optional(),
 });
 const HeartbeatBody = z.object({
   summary: SummaryZ,

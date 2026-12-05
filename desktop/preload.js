@@ -22,5 +22,8 @@ contextBridge.exposeInMainWorld("terrier", {
   askSwitch: call("askSwitch"),
   startHunt: call("startHunt"),
   stopHunt: call("stopHunt"),
+  scanNetwork: call("scanNetwork"),
+  stopNetworkScan: call("stopNetworkScan"),
+  nameMapPlace: call("nameMapPlace"),
   onState: (cb) => ipcRenderer.on("state", (_e, s) => cb(s)),
 });

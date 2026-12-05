@@ -43,6 +43,7 @@ function render(s) {
   ({ home: $("#btnHome"), fuzet: $("#btnFuzet"), stats: $("#btnStats"), settings: $("#btnSettings") })[view]?.classList.add("on");
   if (view === "home") renderHome();
   if (view === "stats") renderStats();
+  if (view === "map") window.TerrierMap.render(S, T, goHome);
   if (view === "fuzet") renderFuzet(false);
   if (view === "settings") renderSettings(false);
 }
@@ -110,6 +111,7 @@ function form({ title, fields, submit, kind, onDone }) {
 }
 
 function onChip(act) {
+  if (act === "map") { view = "map"; render(S); return; }
   if (act === "news") {
     say(S.news, "happy", 15000);
     setTimeout(() =>

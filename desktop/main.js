@@ -11,6 +11,8 @@ const report = require("./lib/report");
 const { CoreClient } = require("./lib/core-client");
 const portLib = require("./lib/port");
 const hunt = require("./lib/cablehunt");
+const networkMap = require("./lib/network-map");
+const { scanNetwork } = require("./lib/discovery");
 
 const IS_WIN = process.platform === "win32";
 const IS_MAC = process.platform === "darwin";
@@ -28,6 +30,10 @@ let quitting = false;
 let core;
 let lastSampleAt = Date.now();
 let shiftEndedFlag = false;
+let learnedMap = networkMap.initialMap();
+let mapScan = { running: false, last: null, progress: null, error: null };
+let mapCancelled = false, mapLabel = null;
+let mapCursors = {};
 
 app.on("second-instance", () => showWindow());
 
@@ -78,6 +84,11 @@ function applyIntensity() {
 
 function setArea(next, evt) {
   areaState = next;
+  if (next.mode !== "awake") {
+    learnedMap.candidate = null;
+    learnedMap.currentPlace = null;
+    mapCancelled = true;
+  }
   store.saveState(areaState);
   applyIntensity();
   refreshTray();
@@ -163,6 +174,7 @@ function buildState() {
     journalCount: store.journal().length,
     core: core ? core.view() : null,
     dhcp: c.dhcp || [],
+    networkMap: { ...learnedMap, scan: mapScan, canScan: canMapScan() },
   };
 }
 
@@ -236,6 +248,20 @@ function wireSniffer() {
     if (areaState.mode !== "asleep") store.addSample(s);
   });
   sniffer.on("scan", (s) => {
+    if (canMapScan()) {
+      const previousPlace = learnedMap.currentPlace;
+      networkMap.observeWifi(learnedMap, s, mapLabel, s.t);
+      if (learnedMap.currentPlace) {
+        mapLabel = null;
+        const place = learnedMap.places.find((p) => p.id === learnedMap.currentPlace);
+        if (place && store.location.label !== place.label) store.setLocation(place.label);
+      } else if (previousPlace && !mapLabel) store.setLocation("");
+      saveMap();
+      pushState();
+    } else {
+      learnedMap.candidate = null;
+      learnedMap.currentPlace = null;
+    }
     if (areaState.mode !== "asleep") store.addScan(s);
   });
   sniffer.on("event", (e) => {
@@ -310,6 +336,8 @@ async function askSwitch() {
   const res = { t: Date.now(), adapter: a.name, gatewayMac: sniffer.current.gatewayMac, found, heard: Boolean(text), place: portLib.describe(found) };
   portScan = { running: false, last: res };
   store.append("ports.jsonl", res);
+  networkMap.recordPort(learnedMap, res);
+  saveMap();
   store.addEvent({ t: res.t, type: "switch_port", ok: Boolean(found), place: res.place, proto: found?.proto || null });
   if (found) say(`Megvan! 🎉 Ez a kábel ide megy: ${res.place}`, "happy", 30000);
   else if (!text) say("Nem kaptam engedélyt a füleléshez, vagy nem sikerült elindítani 🙈 Próbáljuk újra, vagy keressük meg kihúzással!", "curious", 20000);
@@ -356,6 +384,29 @@ function startHunt() {
 }
 
 // ---------- self-repair: flush DNS / renew IP, verify, learn ----------
+function canMapScan() {
+  return Boolean(sniffer && areaState && networkMap.mayScan({ mode: areaState.mode, quiet: Boolean(store?.config.quiet), cpuBusy: sniffer.cpuBusy }));
+}
+function saveMap() { store.writeJson("network-map.json", learnedMap); store.writeJson("network-map-cursors.json", mapCursors); }
+async function discoverNetwork() {
+  if (mapScan.running || !canMapScan()) return { ok: false };
+  mapCancelled = false;
+  mapScan = { ...mapScan, running: true, error: null, progress: null };
+  pushState();
+  try {
+    const result = await scanNetwork({ adapters: sniffer.current.adapters || [], allowed: () => !mapCancelled && canMapScan(), cursors: mapCursors, progress: (p) => { mapScan.progress = p; pushState(); } });
+    networkMap.ingestDiscovery(learnedMap, result, sniffer.current, Date.now());
+    mapScan.last = { t: Date.now(), scopes: result.scopes.length, stopped: result.stopped, found: result.devices.length };
+    saveMap();
+    store.addEvent({ t: Date.now(), type: "network_discovery", found: result.devices.length, stopped: result.stopped });
+    return { ok: true };
+  } catch (e) {
+    mapScan.error = "Nem sikerült végignéznem a hálózatot. Próbáljuk újra később.";
+    store.append("errors.jsonl", { t: Date.now(), msg: String(e?.message || e) });
+    return { ok: false };
+  } finally { mapScan.running = false; pushState(); }
+}
+
 let repairing = false;
 function repairData() {
   return store.readJson("repair.json", { stats: repair.initialStats(), history: [] });
@@ -429,6 +480,7 @@ function coreSummary() {
       gatewayLossPct: gw.length ? Math.round((100 * gw.filter((x) => !x.gwok).length) / gw.length) : null, outages: st.outages ?? null, wifiCount: st.wifiCount ?? null,
     },
     repairs: (() => { const d = repairData(); return { stats: d.stats, last: d.history.slice(-10) }; })(),
+    networkMap: { updatedAt: learnedMap.updatedAt, currentPlace: learnedMap.currentPlace, places: learnedMap.places.slice(-200).map(({ id, label, named, count }) => ({ id, label, named, count })), devices: Object.values(learnedMap.devices).slice(-150), edges: learnedMap.edges.slice(-100) },
     recentEvents: events.slice(-30).map((e) => ({ type: String(e.type).slice(0, 40), minutesAgo: Math.round((Date.now() - e.t) / 60000) })),
   };
 }
@@ -480,6 +532,16 @@ function setupIpc() {
     coreSync();
   });
   ipcMain.handle("syncNow", () => coreSync());
+  ipcMain.handle("scanNetwork", () => discoverNetwork());
+  ipcMain.handle("stopNetworkScan", () => { mapCancelled = true; return true; });
+  ipcMain.handle("nameMapPlace", (_e, { id, label }) => {
+    const place = learnedMap.places.find((p) => p.id === id);
+    const name = String(label || "").trim().slice(0, 120);
+    if (!place || !name) return false;
+    place.label = name; place.named = true;
+    if (learnedMap.currentPlace === place.id) store.setLocation(name);
+    saveMap(); pushState(); return true;
+  });
   ipcMain.handle("askSwitch", () => askSwitch());
   ipcMain.handle("startHunt", () => startHunt());
   ipcMain.handle("stopHunt", () => { stopHunt("stopped"); say("Rendben, abbahagytam a kábelkeresést. 🐾", "happy"); return true; });
@@ -491,6 +553,11 @@ function setupIpc() {
   ipcMain.handle("exportReport", () => exportReport());
   ipcMain.handle("setLocation", (_e, label) => {
     store.setLocation(String(label || "").slice(0, 120));
+    mapLabel = String(label || "").trim().slice(0, 120) || null;
+    const place = learnedMap.places.find((p) => p.id === learnedMap.currentPlace);
+    if (place && mapLabel) { place.label = mapLabel; place.named = true; mapLabel = null; saveMap(); }
+    else if (mapLabel && !(sniffer.current.visible || []).some((v) => v.bssid)) { networkMap.recordManualPlace(learnedMap, mapLabel, Date.now()); mapLabel = null; saveMap(); }
+    if (!label) { learnedMap.currentPlace = null; saveMap(); }
     say(label ? `Megjegyeztem: most itt vagyunk — ${label}. Szimatolom a wifiket! 🗺️` : "Rendben, nem jegyzek helyszínt.", "sniff");
     sniffer.refreshNow();
     return true;
@@ -511,6 +578,8 @@ function setupIpc() {
   });
   ipcMain.handle("answerCable", (_e, { id, text }) => {
     store.answerCable(id, String(text || "").slice(0, 500));
+    networkMap.recordCableNote(learnedMap, store.cables.find((c) => c.id === id), String(text || ""), Date.now());
+    saveMap();
     pending = pending.filter((p) => p.id !== id);
     say("Köszi! Megjegyeztem, hova vezet ez a kábel. 🦴", "happy");
     return true;
@@ -552,6 +621,10 @@ app.whenReady().then(() => {
   if (IS_WIN) app.setAppUserModelId("hu.terrier.app");
   if (IS_MAC && app.dock) app.dock.hide();
   store = new Store(path.join(app.getPath("userData"), "szimat"));
+  learnedMap = store.readJson("network-map.json", networkMap.initialMap());
+  mapCursors = store.readJson("network-map-cursors.json", {});
+  learnedMap.candidate = null; learnedMap.currentPlace = null;
+  for (const cable of store.cables) if (cable.note) networkMap.recordCableNote(learnedMap, cable, cable.note, cable.answeredAt || cable.t);
   areaState = store.state || area.initialState();
   sniffer = new Sniffer();
   tray = new Tray(trayImage("happy"));
@@ -566,6 +639,9 @@ app.whenReady().then(() => {
   sniffer.start();
   core = new CoreClient(store.dir, app.getVersion());
   startWatchdog();
+  setInterval(() => {
+    if (canMapScan() && (!mapScan.last || Date.now() - mapScan.last.t >= 10 * 60000)) discoverNetwork();
+  }, 30000);
   setTimeout(() => coreSync(), 15000);
   setInterval(() => coreSync(), 5 * 60000);
   if (!area.isConfigured(store.config)) {
