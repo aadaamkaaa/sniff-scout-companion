@@ -52,8 +52,8 @@ class CoreClient {
   }
 
   /** Owner writes into the Füzet: stored locally right away, sent when possible. */
-  addNote(text, kind = "note", tags = {}) {
-    const n = { topic: tags.topic || null, who: tags.who || null, clientId: `note-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`, t: Date.now(), text: String(text).slice(0, 4000), kind, sent: false, taskId: null, status: "local", reply: null };
+  addNote(text, kind = "note") {
+    const n = { clientId: `note-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`, t: Date.now(), text: String(text).slice(0, 4000), kind, sent: false, taskId: null, status: "local", reply: null };
     this.s.notes.unshift(n);
     this.s.notes = this.s.notes.slice(0, 200);
     this.save();
@@ -74,7 +74,7 @@ class CoreClient {
       this.s.latest = hb.latest || this.s.latest;
       this.s.instinct = hb.instinct || null;
       for (const n of this.s.notes.filter((x) => !x.sent)) {
-        const j = await this.req("/notebook", "POST", { clientId: n.clientId, text: n.text, kind: n.kind, topic: n.topic || undefined, who: n.who || undefined });
+        const j = await this.req("/notebook", "POST", { clientId: n.clientId, text: n.text, kind: n.kind });
         n.sent = true; n.taskId = j.task?.id || null; n.status = j.task?.status || "queued";
       }
       // let CORE think: a few tasks per round, owner's first (priority handled by CORE)
