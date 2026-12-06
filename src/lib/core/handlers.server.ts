@@ -178,6 +178,8 @@ const NotebookBody = z.object({
   clientId: z.string().min(4).max(80),
   text: z.string().min(1).max(LIMITS.maxNotebookChars),
   kind: z.enum(["note", "problem", "solved", "question"]).optional(),
+  topic: z.string().max(40).optional(),
+  who: z.string().max(40).optional(),
 });
 export async function notebook(request: Request) {
   const a = await agentFrom(request);
@@ -190,8 +192,8 @@ export async function notebook(request: Request) {
   await d.from("core_tasks").upsert(
     {
       agent_id: agent.id, client_id: b.clientId, source: "owner", kind: "notebook",
-      title: text.split("\n")[0]!.slice(0, 80) || "Füzet", input: text, severity, urgency: 1,
-      context: { entryKind: b.kind ?? "note" } as Json,
+      title: `${b.who ? `${b.who} · ` : ""}${b.topic && b.topic !== "egyéb" ? `[${b.topic}] ` : ""}${text.split("\n")[0]!.slice(0, 70)}` || "Füzet", input: text, severity, urgency: 1,
+      context: { entryKind: b.kind ?? "note", topic: b.topic ?? null, who: b.who ?? null } as Json,
       priority: basePriority({ severity, urgency: 1, source: "owner" }),
     },
     { onConflict: "agent_id,client_id", ignoreDuplicates: true },

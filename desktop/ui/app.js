@@ -197,13 +197,16 @@ const ROLE_HU = { network: "Hálózati kutyus", system: "Rendszer kutyus", secur
 function renderFuzet(force) {
   const v = $("#view");
   const c = S.core || {};
-  const list = (c.notes || []).map((n) => `<li class="note"><div class="nh"><time>${hhmm(n.t)}</time> <span class="tag">${STATUS_HU[n.status] || esc(n.status)}</span>${n.role ? ` <span class="muted">· ${esc(ROLE_HU[n.role] || n.role)}</span>` : ""}</div><div class="nt">${esc(n.text)}</div>${n.reply ? `<div class="nr">🐶 ${esc(n.reply)}</div>` : ""}</li>`).join("");
+  const list = (c.notes || []).map((n) => `<li class="note"><div class="nh"><time>${hhmm(n.t)}</time> <span class="tag">${STATUS_HU[n.status] || esc(n.status)}</span>${n.who ? ` <span class="tag">👤 ${esc(n.who)}</span>` : ""}${n.topic && n.topic !== "egyéb" ? ` <span class="tag">${esc(n.topic)}</span>` : ""}${n.role ? ` <span class="muted">· ${esc(ROLE_HU[n.role] || n.role)}</span>` : ""}</div><div class="nt">${esc(n.text)}</div>${n.reply ? `<div class="nr">🐶 ${esc(n.reply)}</div>` : ""}</li>`).join("");
   const appr = (c.tasks || []).filter((t) => t.status === "needs_approval").map((t) => `<div class="q">✋ ${esc(t.title)}<div class="row"><button class="btn" data-ok="${esc(t.id)}">Mehet</button><button class="btn soft" data-no="${esc(t.id)}">Ne</button></div></div>`).join("");
   const ai = c.ai;
   const conn = c.connected ? `🟢 Élő AI kapcsolat · ${ai?.today?.calls ?? 0} hívás ma` : c.hasKey === false ? "⚪ Ebben a változatban nincs AI kulcs" : c.lastError ? `🟠 Most nem érem el az agyamat (${esc(c.lastError.msg)}) — a jegyzetek nálam várnak` : "⚪ Még nem kapcsolódtam";
-  const html = `${appr}<div class="panel"><h3>📒 Füzet</h3><p class="muted">Írj ide bármit: feladatot, ötletet, előadás időpontját (pl. „Ma 19:00 Hamlet”). A kutyusok a háttérben dolgoznak rajta, és szólok, ha kész.</p>
+  const lv = c.latest?.version, mv = S.appVersion;
+  const newer = lv && mv && lv.split(".").map(Number).reduce((r, x, i) => r || (x - (mv.split(".").map(Number)[i] || 0)), 0) > 0;
+  const upd = newer ? `<div class="q">🎁 Új Terrier van: ${esc(lv)} (nálad ${esc(mv)}). <div class="row"><a class="btn" href="${esc(c.latest.downloadUrl)}" target="_blank" rel="noreferrer">Letöltöm</a></div></div>` : "";
+  const html = `${upd}${appr}<div class="panel"><h3>📒 Füzet</h3><p class="muted">Írj ide bármit: feladatot, ötletet, előadás időpontját. Irodai körnél soronként: „Kati: nem nyomtat a nyomtató”, és magam rendezem téma és ember szerint. A kutyusok a háttérben dolgoznak rajta, és szólok, ha kész.</p>
     <textarea id="fz-text" placeholder="pl. Nézd meg, miért esik le a net a pultban este"></textarea>
-    <div class="actions"><select id="fz-kind"><option value="note">📝 Jegyzet / feladat</option><option value="problem">😣 Probléma</option><option value="question">❓ Kérdés</option><option value="solved">🎉 Megoldottam</option></select><button class="btn" id="fz-ok">Beírom</button></div>
+    <div class="actions"><select id="fz-kind"><option value="auto">✨ Rendezd magad</option><option value="note">📝 Jegyzet / feladat</option><option value="problem">😣 Probléma</option><option value="question">❓ Kérdés</option><option value="solved">🎉 Megoldottam</option></select><button class="btn" id="fz-ok">Beírom</button></div>
     <p class="muted small">${conn}</p></div>
     <div class="panel"><h3>Bejegyzések</h3>${list ? `<ul class="notes">${list}</ul>` : `<p class="muted">Még üres a füzet. 🐾</p>`}</div>`;
   if (!force && v.dataset.view === "fuzet") {

@@ -11,6 +11,7 @@ const report = require("./lib/report");
 const { CoreClient } = require("./lib/core-client");
 const portLib = require("./lib/port");
 const hunt = require("./lib/cablehunt");
+const categorizer = require("./lib/categorize");
 const networkMap = require("./lib/network-map");
 const { scanNetwork } = require("./lib/discovery");
 
@@ -173,6 +174,7 @@ function buildState() {
     hasCable: Boolean(sniffer && wiredAdapter()),
     journalCount: store.journal().length,
     core: core ? core.view() : null,
+    appVersion: app.getVersion(),
     dhcp: c.dhcp || [],
     networkMap: { ...learnedMap, scan: mapScan, canScan: canMapScan() },
   };
@@ -521,11 +523,16 @@ function setupIpc() {
   ipcMain.handle("addNote", (_e, { text, kind }) => {
     const t = String(text || "").trim();
     if (!t) return null;
-    const n = core.addNote(t, ["note", "problem", "solved", "question"].includes(kind) ? kind : "note");
-    store.addJournal({ t: n.t, kind: "fuzet", text: t, loc: store.location.label || undefined });
+    let last = null;
+    for (const part of categorizer.splitEntries(t)) {
+      const c = categorizer.categorize(part);
+      const k = ["note", "problem", "solved", "question"].includes(kind) ? kind : c.kind;
+      last = core.addNote(part, k, { topic: c.topic, who: c.who });
+      store.addJournal({ t: last.t, kind: "fuzet", text: part, topic: c.topic, who: c.who || undefined, loc: store.location.label || undefined });
+    }
     setTimeout(() => coreSync(), 1000);
     pushState();
-    return n;
+    return last;
   });
   ipcMain.handle("approveTask", async (_e, { id, ok }) => {
     try { await core.approve(id, ok); } catch { /* retried via status */ }

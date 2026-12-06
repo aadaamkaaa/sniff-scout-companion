@@ -14,7 +14,10 @@
 - [x] Füzet (notebook) inside the app: owner writes anything, agents plan/think/answer, offline queue + sync
 - [x] Autonomous tasks from heartbeat anomalies (rule-based INSTINCT diagnosis + rate-limited AI)
 - [ ] Breed evolution: shift workers -> pitbull (always), network nomads -> greyhound (agár), else terrier
-- [ ] Update check: app tells when a new version is on the download page
+- [x] Update check: Füzet shows a notice + download button when CORE reports a newer version (in next packaged build)
+- [ ] Silent self-update (needs signed update bundles; next step)
+- [x] Füzet auto-sorting: kind/topic/person per line ("Kati: nem nyomtat"), sent to CORE
+- [ ] Real-machine cable unplug test (blocked: needs owner on site; agent cannot touch cables)
 - [x] Analyse first Szimat-napló (v0.1.0, 2026-11-14)
 - [x] Log fixes: sleep/wake events, watchdog + hard command timeouts, DHCP server tracking (second-router alert)
 - [ ] Skip first reading after wake, double-check wifi_lost
