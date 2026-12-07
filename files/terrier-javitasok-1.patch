@@ -1,0 +1,105 @@
+diff --git a/desktop/lib/parse.js b/desktop/lib/parse.js
+index 4febc3e..689cd68 100644
+--- a/desktop/lib/parse.js
++++ b/desktop/lib/parse.js
+@@ -32,7 +32,7 @@ function parseNetshInterfaces(out) {
+     else if (/^\d{1,3}\s?%$/.test(v) && res.signal == null) res.signal = parseInt(v, 10);
+     else if (/802\.11/.test(v)) res.radio = v;
+     else if (/GHz/i.test(v)) res.band = v;
+-    else if (/channel|csatorna|kanal/i.test(k)) res.channel = parseInt(v, 10) || null;
++    else if (/channel|csatorna|kanal|canal/i.test(k)) res.channel = parseInt(v, 10) || null;
+   }
+   res.connected = Boolean(res.ssid);
+   return res;
+@@ -61,11 +61,11 @@ function parseNetshNetworks(out) {
+     if (!p) continue;
+     const [k, v] = p;
+     if (!ap) {
+-      if (/auth|hiteles/i.test(k)) cur.auth = v;
++      if (/auth|hiteles|autentific/i.test(k)) cur.auth = v;
+       continue;
+     }
+     if (/^\d{1,3}\s?%$/.test(v) && ap.signal == null) ap.signal = parseInt(v, 10);
+-    else if (/channel|csatorna|kanal/i.test(k) && !/util|kihaszn/i.test(k)) ap.channel = parseInt(v, 10) || ap.channel;
++    else if (/channel|csatorna|kanal|canal/i.test(k) && !/util|kihaszn/i.test(k)) ap.channel = parseInt(v, 10) || ap.channel;
+     else if (/GHz/i.test(v)) ap.band = v;
+   }
+   return nets;
+@@ -185,7 +185,7 @@ function parseIpconfigDhcp(out) {
+   const res = [];
+   let cur = null;
+   for (const raw of String(out || "").split(/\r?\n/)) {
+-    if (/^\S/.test(raw) && /adapter|adapter/i.test(raw)) {
++    if (/^\S/.test(raw) && /adapter|adaptor/i.test(raw)) {
+       cur = { adapter: raw.replace(/^.*?adapter\s*/i, "").replace(/:\s*$/, "").trim(), dhcpServer: null, gateway: null, ip: null };
+       res.push(cur);
+       continue;
+@@ -195,8 +195,8 @@ function parseIpconfigDhcp(out) {
+     const ipv4 = (v) => (v.match(/\d+\.\d+\.\d+\.\d+/) || [null])[0];
+     if (m) {
+       const k = m[1].toLowerCase();
+-      if (/dhcp server|dhcp-kiszolg/.test(k)) cur.dhcpServer = ipv4(m[2]);
+-      else if (/default gateway|alapértelmezett átjáró/.test(k)) cur.gateway = ipv4(m[2]) || cur.gateway;
++      if (/dhcp server|server dhcp|dhcp-kiszolg/.test(k)) cur.dhcpServer = ipv4(m[2]);
++      else if (/default gateway|gateway implicit|alapértelmezett átjáró/.test(k)) cur.gateway = ipv4(m[2]) || cur.gateway;
+       else if (/ipv4/.test(k)) cur.ip = ipv4(m[2]);
+     } else if (cur.gateway === null && /^\s+\d+\.\d+\.\d+\.\d+\s*$/.test(raw)) {
+       /* continuation line of gateway list */
+diff --git a/desktop/lib/sniffer.js b/desktop/lib/sniffer.js
+index 528ae28..da3d9a9 100644
+--- a/desktop/lib/sniffer.js
++++ b/desktop/lib/sniffer.js
+@@ -416,10 +416,14 @@ class Sniffer extends EventEmitter {
+         if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) list.push({ adapter: dev, dhcpServer: ip, gateway: null, ip: null });
+       }
+     }
++    // Moving to another network (other gateway) is not a rogue router: start fresh there.
++    const netKey = this.current.gateway || "";
++    const sameNet = this.dhcpKey === netKey;
++    if (!sameNet) { this.dhcpKey = netKey; this.dhcpSeen = new Set(); }
+     const prev = new Map(this.dhcp.map((d) => [d.adapter, d.dhcpServer]));
+     for (const d of list) {
+       const before = prev.get(d.adapter);
+-      if (before && d.dhcpServer && before !== d.dhcpServer) this.event("dhcp_server_change", { adapter: d.adapter, from: before, to: d.dhcpServer });
++      if (sameNet && before && d.dhcpServer && before !== d.dhcpServer) this.event("dhcp_server_change", { adapter: d.adapter, from: before, to: d.dhcpServer });
+     }
+     const servers = [...new Set(list.map((d) => d.dhcpServer).filter(Boolean))];
+     this.dhcpSeen ||= new Set();
+diff --git a/desktop/main.js b/desktop/main.js
+index 192c531..601c9a5 100644
+--- a/desktop/main.js
++++ b/desktop/main.js
+@@ -435,7 +435,7 @@ async function maybeAutoRepair() {
+   try {
+     const steps = repair.plan(symptom, d.stats);
+     say("Szimatolok... valami nem jó a netben. Megpróbálom megjavítani! 🔧", "curious");
+-    let fixed = false;
++    let fixed = false, noRights = false;
+     for (const action of steps) {
+       const t0 = Date.now();
+       const outputs = [];
+@@ -443,16 +443,19 @@ async function maybeAutoRepair() {
+         const r = await runCmd(cmd, args, to);
+         outputs.push({ cmd: `${cmd} ${args.join(" ")}`, ok: r.ok, err: r.err ? String(r.err).slice(0, 200) : undefined });
+       }
+-      const recovered = await waitForInternet(45000);
+-      const ev = { t: Date.now(), type: "auto_repair", symptom, action, recovered, sec: Math.round((Date.now() - t0) / 1000), gateway: sniffer.current.gateway, steps: outputs };
++      // If no command even ran (typically: needs administrator rights), that says nothing about the fix itself: do not learn from it.
++      const ran = outputs.some((o) => o.ok);
++      const recovered = ran ? await waitForInternet(45000) : false;
++      const ev = { t: Date.now(), type: "auto_repair", symptom, action, recovered, ran, sec: Math.round((Date.now() - t0) / 1000), gateway: sniffer.current.gateway, steps: outputs };
+       store.addEvent(ev);
+       store.append("repairs.jsonl", ev);
+-      d.stats = repair.learn(d.stats, symptom, action, recovered);
+-      d.history = [...d.history, { t: Date.now(), symptom, action, recovered }].slice(-200);
++      if (ran) d.stats = repair.learn(d.stats, symptom, action, recovered);
++      d.history = [...d.history, { t: Date.now(), symptom, action, recovered, ran }].slice(-200);
+       store.writeJson("repair.json", d);
+       if (recovered) { fixed = true; break; }
++      if (!ran) { noRights = true; break; }
+     }
+-    say(fixed ? "Vau! Megjavítottam, újra van internet! 🐾" : "Most nem sikerült megjavítanom. Feljegyeztem, és tanulok belőle. 🐶", fixed ? "happy" : "curious");
++    say(fixed ? "Vau! Megjavítottam, újra van internet! 🐾" : noRights ? "Megpróbáltam javítani, de ehhez rendszergazdai jog kell. Indíts el rendszergazdaként, vagy engedélyezd az indításkor. 🔐" : "Most nem sikerült megjavítanom. Feljegyeztem, és tanulok belőle. 🐶", fixed ? "happy" : "curious");
+     if (fixed && !store.config.quiet) notify("Terrier 🔧", "Megjavítottam az internetet!");
+     setTimeout(() => coreSync(), 2000);
+   } finally {
